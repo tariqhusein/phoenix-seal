@@ -1,0 +1,10 @@
+spring:
+  application:
+    name: presence-service
+server:
+  port: 8086
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

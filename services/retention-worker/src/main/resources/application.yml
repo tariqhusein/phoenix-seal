@@ -1,0 +1,10 @@
+spring:
+  application:
+    name: retention-worker
+server:
+  port: 8087
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
