@@ -30,3 +30,6 @@ Thumbs.db
 *.swp
 *.tmp
 /tmp/
+
+# Agent tooling: installed skills are restored with `npx skills install`
+.agents/
