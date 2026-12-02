@@ -1,0 +1,37 @@
+# Planned stories for identity and conversations, in build order.
+
+[[entry]]
+id = 1
+type = "story"
+title = "A user signs in and services trust the token"
+description = "Keycloak issues a token, the gateway validates it, and every downstream service reads the same verified identity."
+verify = "A request without a token is rejected at the gateway; with a valid token it reaches the service carrying the correct user id; an expired token is refused."
+covers = []
+after = ["epic-encrypted-walking-skeleton"]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "A user manages profile, contacts, blocks, and devices"
+description = "A signed-in user edits their profile, adds and blocks contacts, and registers or removes devices, with removal announced as an event."
+verify = "Profile, contact, and block changes persist; a removed device is refused on next use and device.removed.v1 is emitted once."
+covers = []
+after = [1]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Two users start a conversation that expires"
+description = "A user opens a 1:1 or group conversation within the 20-participant limit and sets a retention policy that is readable back."
+verify = "A 1:1 and a 20-person group are created; adding a 21st participant fails with a clear error; a retention change emits conversation.retention.updated.v1 and reads back."
+covers = []
+after = [2]
+hitl = false
+risk = "medium"
+refine = true

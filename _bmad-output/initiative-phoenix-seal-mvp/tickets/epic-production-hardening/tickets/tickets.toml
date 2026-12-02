@@ -1,0 +1,25 @@
+# Planned stories for production hardening, in build order.
+
+[[entry]]
+id = 1
+type = "story"
+title = "The deployed MVP is observable and resilient"
+description = "The MVP runs on the OCI k3s target with metrics, logs, tracing, and resilience around synchronous calls."
+verify = "The deployed stack serves health and metrics; a scrape shows request latency; a forced dependency timeout returns a bounded error without a retry storm; logs carry the correlation ID."
+covers = []
+after = ["epic-realtime-and-media"]
+hitl = true
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Security and AGPL compliance are reviewed"
+description = "The threat model, rate limits, scanning, and the libsignal license position are settled in writing before distribution."
+verify = "An accepted ADR records the AGPL decision; rate limits are enforced on auth, key, and send routes; CI runs secret, dependency, and image scanning; no plaintext or private key appears in logs or storage."
+covers = []
+after = []
+hitl = true
+risk = "high"
+refine = true

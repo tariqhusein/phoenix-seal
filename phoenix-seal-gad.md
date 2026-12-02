@@ -4,12 +4,15 @@
 |---|---|
 | **Project** | PhoenixSeal |
 | **Document** | General Architecture Document (GAD) |
-| **Version** | 0.1 (Draft) |
-| **Date** | 2026-12-01 |
+| **Version** | 0.2 (Draft) |
+| **Date** | 2026-12-02 |
 | **Owner** | Tarek Husein (`Tarek.husein88@gmail.com`) |
-| **Repository** | `tariqhusein/phoenix-seal` (planned) |
+| **Repository** | [`tariqhusein/phoenix-seal`](https://github.com/tariqhusein/phoenix-seal) — public; `main` is PR-only |
+| **Backlog** | GitHub Issues under the `PhoenixSeal MVP` milestone; [Project #2](https://github.com/users/tariqhusein/projects/2) |
 | **Maven groupId** | `io.phoenixseal` |
-| **Related docs** | `java-microservices-setup.md`, `messaging-backend-architecture.md` |
+| **Related docs** | `java-microservices-setup.md`, `messaging-backend-architecture.md` (repo root) |
+
+Changes in v0.2 (2026-12-02): reconciled the document with the repository at `c45a503`, corrected the `libs/contracts` module name and the in-repo document paths, recorded the public and PR-only repository decisions, marked the libsignal decision provisional until AGPL is accepted, and replaced the phase-per-epic backlog with one initiative and five capability epics.
 
 ---
 
@@ -47,7 +50,7 @@ The core differentiators are:
 - Retention worker and deletion events.
 
 ### 2.3 Later / Out of Scope (Initial)
-- WebSocket/SSE realtime gateway (Phase 2+).
+- WebSocket/SSE realtime gateway (Phase 4).
 - Media upload/download with client-side encrypted blobs (Phase 4).
 - End-to-end encrypted backup/recovery.
 - Full-text message search (content search is incompatible with E2E; metadata-only search may come later).
@@ -70,9 +73,9 @@ The core differentiators are:
 | D-003 | Spring Boot 4.2.x + Spring Cloud 2026.0.x | Confirmed | Current supported line; use `RestClient`, not deprecated `RestTemplate`. |
 | D-004 | Maven + Maven Wrapper, monorepo | Confirmed | Simple for solo/small team; reproducible builds in CI. |
 | D-005 | GitHub + GitHub Actions + GHCR | Confirmed | Source, CI/CD, container registry in one ecosystem. |
-| D-006 | GitHub Projects for planning | Confirmed | Free, native to issues/PRs. Jira/YouTrack/Linear considered. |
+| D-006 | GitHub Projects for planning | Confirmed | Free, native to issues/PRs. Backlog lives on [Project #2](https://github.com/users/tariqhusein/projects/2) under the `PhoenixSeal MVP` milestone; Jira/YouTrack/Linear considered. |
 | D-007 | Podman Desktop / Podman CLI | Confirmed | Docker-compatible, open-source Docker Desktop replacement. |
-| D-008 | Jib for container image builds | Confirmed | Builds OCI images without Docker daemon; works well with Podman/CI. |
+| D-008 | Jib for container image builds | Confirmed (planned) | Builds OCI images without a Docker daemon. No Jib plugin is configured at v0.2; images are not built in CI yet. |
 | D-009 | Local Kubernetes: kind (Podman) or k3s in WSL2 | Pending | Decide after WSL2 reboot/verification. |
 | D-010 | Cloud: Oracle Cloud Always Free ARM + k3s | Confirmed | No permanent free managed K8s; OCI Always Free provides 2 OCPU/12 GB ARM VM. |
 | D-011 | PostgreSQL per service; Neon preferred | Pending final pick | Neon/Supabase free tiers suitable for dev/MVP; evaluate pause/sleep behavior. |
@@ -80,10 +83,14 @@ The core differentiators are:
 | D-013 | Retention configurable per conversation | Confirmed | Policy in Conversation Service; enforced by Message Service + Retention Worker. |
 | D-014 | Multi-device from day one | Confirmed | Devices are first-class; per-device cursors/receipts/presence. |
 | D-015 | Client-side E2E is core | Confirmed | Server never sees plaintext or private keys. |
-| D-016 | Crypto: `org.signal:libsignal-client` for clients | Confirmed | Signal Protocol (X3DH + Double Ratchet). Pin version; wrap behind interface. |
+| D-016 | Crypto: `org.signal:libsignal-client` for clients | Provisional | Signal Protocol (X3DH + Double Ratchet), pinned and wrapped behind an interface. AGPL-3.0 acceptance is unresolved (Q-009); no client distribution before it is. |
 | D-017 | Server-side crypto verification: Bouncy Castle | Confirmed | Pure Java, ARM-safe; do not use libsignal native libs on k3s VM. |
 | D-018 | Read receipt: user-level READ when any device reads | Confirmed | Per-device statuses still tracked; user status = max device status. |
 | D-019 | Presence: user online if any device online | Confirmed | Derived from device presence in Redis. |
+| D-020 | Repository is public | Confirmed 2026-12-02 | Enables free SonarCloud and open CI; no secrets in git, `.env` files ignored. |
+| D-021 | `main` is PR-only | Confirmed 2026-12-02 | Branch protection requires a pull request and the CI check; agents and humans never push to `main` directly. |
+| D-022 | One initiative with capability epics | Confirmed 2026-12-02 | The six GAD phases are delivered as five capability epics under `PhoenixSeal MVP`; `phase:*` labels remain rollout markers, not epics. |
+| D-023 | Planning artifacts in `_bmad-output/`, agent rules in `AGENTS.md` | Confirmed 2026-12-02 | Requirements and story contracts live beside the code; `.agents/` is gitignored and restored from `skills-lock.json`. |
 
 ---
 
@@ -92,7 +99,7 @@ The core differentiators are:
 - **Backend only**: no UI in initial scope; REST APIs are the contract.
 - **Free-tier constraints**: OCI Always Free ARM is limited (2 OCPU / 12 GB RAM / 200 GB storage / 10 TB egress). Keep MVP lightweight.
 - **E2E metadata leakage**: server can see participants, timestamps, envelope counts/sizes, device IDs, and routing metadata. Content is encrypted.
-- **Signal library caveats**: `libsignal-client` is AGPL-3.0; confirm before distributing clients. Native bindings are not suitable for Linux ARM64 server deployment.
+- **Signal library caveats**: `libsignal-client` is AGPL-3.0; acceptance is still open (Q-009), so no client is distributed until an ADR records the decision. Native bindings are not suitable for Linux ARM64 server deployment.
 - **Eventual consistency**: acceptable for receipts, presence, push, retention deletion, and search indexes; not acceptable for message sequence assignment.
 - **WSL2/Podman**: local runtime verification pending reboot on the development machine.
 
@@ -183,9 +190,20 @@ flowchart LR
 | **Notification Service** | Per-device receipts, derived user status, push handoff preparation | `notification-db` | Yes |
 | **Presence Service** | Device presence in Redis; derived user presence | Redis | Yes |
 | **Retention Worker** | Deletes expired messages by policy; emits deletion events | none (uses Message/Conversation data via events/API) | Yes |
-| **Realtime Gateway** | WebSocket/SSE push to connected devices | Redis/pubsub state | Phase 2 |
-| **Media Service** | Presigned upload URLs for client-encrypted blobs, metadata | `media-db` + object storage | Phase 2 |
-| **Search Service** | Metadata-only indexing/search | search index | Phase 3 |
+| **Realtime Gateway** | WebSocket/SSE push to connected devices | Redis/pubsub state | Phase 4 |
+| **Media Service** | Presigned upload URLs for client-encrypted blobs, metadata | `media-db` + object storage | Phase 4 |
+| **Search Service** | Metadata-only indexing/search | search index | Phase 5 |
+
+### 7.2 Implementation status (verified 2026-12-02 at `c45a503`)
+
+The repository is a Phase 0 scaffold, not a running system:
+
+- 10 Maven modules. `libs/common` and `libs/contracts` are POM-only; each of the 8 services contains one `@SpringBootApplication` and one `application.yml`.
+- Ports: gateway 8080, key 8081, user 8082, conversation 8083, message 8084, notification 8085, presence 8086, retention 8087. Actuator exposes `health,info`.
+- No controllers, repositories, DTOs, configuration properties, or tests exist; `./mvnw test` runs zero tests.
+- CI runs Temurin 21, `./mvnw -B -ntp -DskipTests package`, then `./mvnw -B -ntp test`; there is no lint, format, coverage, or image build.
+- Local stack: Postgres 16, Redis 7, Redpanda, Redpanda Console, Keycloak 26.2, MinIO (`infra/compose`). `infra/k8s/` is empty.
+- No Jib, Spotless, Checkstyle, or Enforcer configuration.
 
 ---
 
@@ -305,7 +323,7 @@ Initial endpoint groups: `/auth`, `/devices`, `/keys`, `/users`, `/conversations
 - **Protocol**: Signal Protocol model (X3DH + Double Ratchet).
 - **Client library**: `org.signal:libsignal-client` (Java client use). Pin version; wrap behind internal interface.
 - **Repository**: Signal Maven repo `https://build-artifacts.signal.org/libraries/maven/`.
-- **License**: AGPL-3.0 — confirm acceptability before distributing clients.
+- **License**: AGPL-3.0 — acceptance is still open (Q-009); record the decision in an ADR before distributing any client.
 - **Server-side**: Bouncy Castle for public-key signature verification only; no libsignal native libs on ARM k3s.
 
 ### 11.2 Key Rules
@@ -342,6 +360,8 @@ Initial endpoint groups: `/auth`, `/devices`, `/keys`, `/users`, `/conversations
 
 ### 12.3 CI/CD Pipeline
 
+At v0.2 only the build and test step exists; image build, scanning, and deploy are planned.
+
 ```mermaid
 flowchart LR
   PR[Pull Request] --> CI[GitHub Actions: build/test]
@@ -353,14 +373,16 @@ flowchart LR
   DEPLOY --> K3S[k3s cluster]
 ```
 
-### 12.4 Repository Layout (planned)
+### 12.4 Repository Layout
 
 ```text
 phoenix-seal/
   pom.xml
+  mvnw, mvnw.cmd
+  AGENTS.md
   libs/
     common/
-    security-contracts/
+    contracts/
   services/
     gateway/
     user-service/
@@ -371,20 +393,33 @@ phoenix-seal/
     presence-service/
     retention-worker/
   infra/
-    k8s/
     compose/
-  .github/
-    workflows/
-    ISSUE_TEMPLATE/
+    k8s/            # empty at v0.2
   docs/
     adr/
+  _bmad-output/     # requirements and story contracts
+  .agents/          # installed skills, gitignored; restore from skills-lock.json
 ```
+
+### 12.5 Backlog and Delivery Mapping
+
+The backlog is one initiative — `PhoenixSeal MVP` — with five capability epics. The `phase:*` labels remain rollout markers on the issues.
+
+| GAD phase | Epic (GitHub issue) | Outcome |
+|---|---|---|
+| Phase 0 + Phase 1 | Encrypted walking skeleton (`#7`) | ciphertext send/read, outbox, conventions |
+| Phase 2 | Identity and conversations (`#12`) | Keycloak, users/devices, conversations, retention |
+| Phase 3 | Delivery, presence, retention (`#16`) | receipts, presence, deletion |
+| Phase 4 | Realtime and media (`#20`) | sockets, encrypted blobs |
+| Phase 5 | Production hardening (`#23`) | observability, deploy, security and AGPL |
+
+Tracking: GitHub Issues under the `PhoenixSeal MVP` milestone, on Project #2 (Status, Priority, Size, Phase). The requirements and story contracts live in `_bmad-output/initiative-phoenix-seal-mvp/`.
 
 ---
 
 ## 13. Observability & Resilience
 
-- **Health**: Spring Actuator `/health`, `/info`, `/metrics`.
+- **Health**: Spring Actuator `/actuator/health`, `/actuator/info`, `/actuator/metrics`.
 - **Metrics**: Micrometer + Prometheus + Grafana.
 - **Logs**: structured JSON logs; Loki or simple file/cluster logs initially.
 - **Tracing**: OpenTelemetry/Jaeger when multi-service flows stabilize.
@@ -415,17 +450,20 @@ phoenix-seal/
 | Q-002 | Should presence show per-device details to others? | No — expose only derived user presence. |
 | Q-003 | Max encrypted message/envelope size? | Define small text limit first (e.g. 8-16 KB payload); media via Media Service. |
 | Q-004 | Offline client outbox behavior? | Confirm: clients queue locally and resend with same `clientMessageId`; server already supports. |
-| Q-005 | Target client platforms for first E2E prototype? | Pick one first (desktop or Android) to validate libsignal integration. |
-| Q-006 | Repo visibility public/private? | Public enables free SonarCloud; private keeps code closed. |
+| Q-005 | Target client platforms for first E2E prototype? | Pick one first (desktop or Android) to validate libsignal integration; does not block the backend. |
 | Q-007 | Local k8s: kind+Podman or k3s in WSL2? | Decide after WSL2 reboot verification. |
 | Q-008 | PostgreSQL provider: Neon or Supabase? | Neon preferred for per-service DBs/branching; confirm final pick. |
+| Q-009 | AGPL-3.0 acceptance for `libsignal-client`, and what distribution is allowed? | Decide before any client distribution; keep the server libsignal-free (Bouncy Castle only). Owner: security review story. |
 
 ---
 
 ## 16. References
 
-- Internal: `C:\Users\tariq\Documents\messaging-backend-architecture.md`
-- Internal: `C:\Users\tariq\Documents\java-microservices-setup.md`
+- Repository: https://github.com/tariqhusein/phoenix-seal
+- Backlog: https://github.com/users/tariqhusein/projects/2 (Project #2, `PhoenixSeal MVP` milestone)
+- Internal: `messaging-backend-architecture.md` (repo root)
+- Internal: `java-microservices-setup.md` (repo root)
+- Internal: `docs/adr/` (accepted decisions)
 - Spring Boot: https://spring.io/projects/spring-boot
 - Spring Cloud: https://spring.io/projects/spring-cloud
 - Signal Protocol: https://signal.org/docs/
