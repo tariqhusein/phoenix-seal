@@ -5,7 +5,7 @@ id: 1
 type: story
 title: "Send and read an encrypted message end-to-end"
 parent: epic-encrypted-walking-skeleton
-after: []
+after: [4]
 refined: false
 hitl: false
 risk: high
@@ -36,3 +36,4 @@ Verify: Two simulated devices on the local stack exchange a message; a repeated 
 ## Notes
 
 - Adopted 2026-12-02 from issue #9; the acceptance list is preserved from the original issue and absorbs #8 and #11.
+- Waits on the conventions ADR (story 1.4, issue #6): the envelope, error model, and idempotency header are fixed there before these endpoints are coded.

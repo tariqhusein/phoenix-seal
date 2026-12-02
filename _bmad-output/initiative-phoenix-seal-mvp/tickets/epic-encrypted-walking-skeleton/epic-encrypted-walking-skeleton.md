@@ -48,3 +48,4 @@ A developer runs the local stack and moves ciphertext between two simulated devi
 - refined: false — scope agreed; requirements land when the epic is refined.
 - Decision 2026-12-02: Folds the former Phase 0 foundations (monorepo, CI, compose) into this epic instead of keeping a setup epic; finished foundation issues are closed, the rest are adopted below.
 - Decision 2026-12-02: Gateway routing, Key Service, and Message Service ship as one journey story so the skeleton is verified end to end, not as horizontal layers.
+- Decision 2026-12-02: Build order is conventions ADR (1.4), repository baseline (1.3), send/read (1.1), outbox (1.2). Send/read now waits on the conventions entry because the envelope, error model, and idempotency header must be fixed before the endpoints are coded; the repository baseline stays parallel since it gates merges, not code.
