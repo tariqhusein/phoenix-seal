@@ -59,7 +59,7 @@ Binding inherited decisions, cited by short handle and original id:
 | Group limit 20 | D-012 | GAD §3 |
 | `main` is PR-only | D-021 | GAD §3 |
 
-The wire contract is not restated here. It is [ADR-0002: API, Event, and Ciphertext Envelope Conventions](../../../../../docs/adr/0002-api-event-and-envelope-conventions.md), `Proposed`, and every decision below names the ADR section that carries its normative text. `contract.yaml` beside this file is the machine-readable mirror of that ADR.
+The wire contract is not restated here. It is [ADR-0002: API, Event, and Ciphertext Envelope Conventions](../../../../../docs/adr/0002-api-event-and-envelope-conventions.md), `Accepted` 2026-12-03, and every decision below names the ADR section that carries its normative text. `contract.yaml` beside this file is the machine-readable mirror of that ADR.
 
 ### Epic-level invariants
 
@@ -441,7 +441,7 @@ Amendments this design implies for existing draft documents (not made here; GAD 
 | GAD §8.2 | Add `request_hash` to the message row and note the `CHECK` constraints | ADR-0002 §3.3 requires the fingerprint |
 | GAD §10 | State that `clientMessageId` is the send idempotency key and `Idempotency-Key` is for endpoints without a business key | The current wording names both without a precedence rule |
 | `infra/compose/README.md` | Remove "idempotency support" from the Redis line | Send idempotency is Postgres-only (ADR-0002 §3.2) |
-| ADR-0002 | `signatureScheme` now accepts `xeddsa` and rejects `ed25519`; `registrationId` is opaque; §2.8.1 records why Bouncy Castle verifies XEdDSA. It remains `Proposed` and awaits Tarek's acceptance | OQ-1 and OQ-3 resolved 2026-12-03; story #6 closes against it |
+| ADR-0002 | `signatureScheme` now accepts `xeddsa` and rejects `ed25519`; `registrationId` is opaque; §2.8.1 records why Bouncy Castle verifies XEdDSA. Tarek accepted it on 2026-12-03 | OQ-1 and OQ-3 resolved 2026-12-03; story #6 closes against it |
 
 Deferred, each with the level that owns it:
 
@@ -462,7 +462,7 @@ Per-story implementation detail deliberately left to `bmad-build`: class and pac
 
 ## Open questions
 
-All four are settled as of 2026-12-03. `OQ-1` and `OQ-3` changed ADR-0002 §2.8 before acceptance; the ADR remains `Proposed` until Tarek accepts it, which is story #6's only remaining gate. Nothing here re-opens a settled GAD or ADR-0001 decision.
+All four are settled as of 2026-12-03. `OQ-1` and `OQ-3` changed ADR-0002 §2.8 before acceptance; Tarek accepted the ADR on 2026-12-03, which satisfies story #6's only gate. Nothing here re-opens a settled GAD or ADR-0001 decision.
 
 | Id | Question | Resolution | Owner and landing point |
 |---|---|---|---|

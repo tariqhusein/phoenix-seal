@@ -1,7 +1,8 @@
 # ADR-0002: API, Event, and Ciphertext Envelope Conventions
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-02
+- Accepted: 2026-12-03
 - Deciders: Tarek Husein
 
 ## Context

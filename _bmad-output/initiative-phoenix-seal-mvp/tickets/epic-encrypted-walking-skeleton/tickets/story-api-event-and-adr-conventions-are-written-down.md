@@ -9,7 +9,7 @@ after: []
 refined: true
 hitl: true
 risk: medium
-tracker_status: backlog
+tracker_status: review
 ---
 
 # API, event, and ADR conventions are written down
@@ -68,3 +68,4 @@ Verify: The ADR is accepted, and a reviewer can derive the request, response, er
 - Decision 2026-12-03: OQ-1 (`signatureScheme = xeddsa`, `ed25519` declared but rejected) and OQ-3 (`registrationId` opaque) are settled inside the ADR, not by a separate decision record.
 - R5 is split: this story fixes the contract text; the runtime proof — `application/problem+json` responses with catalog `code`s and one correlation ID on response, log, and event — is written into 1.1 and 1.2 when they are refined.
 - Criterion 2 is the only acceptance gate. Nothing is accepted by being written: until it holds, the ADR is `Proposed` and this story is not done.
+- Accepted 2026-12-03: Tarek accepted ADR-0002. `docs/adr/0002-api-event-and-envelope-conventions.md` reads `Status: Accepted` with `Accepted: 2026-12-03`, so criterion 2 holds. The story closes with PR #36; story 1.4 is in review.
