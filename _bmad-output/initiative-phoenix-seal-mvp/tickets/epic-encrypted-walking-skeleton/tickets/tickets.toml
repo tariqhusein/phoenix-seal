@@ -16,14 +16,13 @@ refine = true
 id = 3
 type = "story"
 title = "The repository enforces its own baseline"
-description = "Main is protected, the license and editor baseline are settled, and CI is the required check."
-verify = "A direct push to main is rejected; a pull request without the build check cannot merge; LICENSE or a recorded unlicensed decision exists, and .editorconfig is present."
+description = "Main is protected, the repository is Apache-2.0 with an editor baseline, and CI is the required check."
+verify = "A direct push to main is rejected; a pull request without the build check cannot merge; LICENSE holds Apache-2.0 and .editorconfig is present."
 covers = ["R7"]
 after = []
 hitl = true
 risk = "low"
 refine = true
-unknown = "which license, if any"
 
 [[entry]]
 id = 1

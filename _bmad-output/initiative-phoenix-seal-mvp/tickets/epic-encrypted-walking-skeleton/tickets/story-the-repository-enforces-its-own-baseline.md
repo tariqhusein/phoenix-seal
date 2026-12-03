@@ -16,11 +16,11 @@ tracker_status: backlog
 
 ## Description
 
-Main is protected, the repository has a license decision and an editor baseline, and CI is the check that gates every merge. A person configures the GitHub settings and either chooses a license or records the decision to stay unlicensed; the files land with the same change.
+Main is protected, the repository carries the Apache-2.0 license, and CI is the check that gates every merge. A person configures the GitHub settings; the editor baseline and issue templates land with the same change.
 
 ## Requirements
 
-Verify: A direct push to `main` is rejected; a pull request without the `build` check cannot merge; `LICENSE` (or a recorded unlicensed decision) and `.editorconfig` are present.
+Verify: A direct push to `main` is rejected; a pull request without the `build` check cannot merge; `LICENSE` holds Apache-2.0 and `.editorconfig` is present.
 
 1. **A direct push to `main` is rejected** (epic R7)
    **Given** `main` protection with admins enforced
@@ -35,7 +35,7 @@ Verify: A direct push to `main` is rejected; a pull request without the `build` 
 3. **The license and editor baseline are settled** (epic R7)
    **Given** a fresh clone
    **When** the repository root is listed
-   **Then** `LICENSE` holds the full text of the chosen license, or this story's Notes record a dated decision to stay unlicensed; `.editorconfig` exists; and `README.md`'s `## License` section states the same outcome.
+   **Then** `LICENSE` holds the full text of Apache-2.0, `README.md`'s `## License` section states Apache-2.0 and links it, and `.editorconfig` exists.
 
 4. **CODEOWNERS routes review where it can** (epic R7)
    **Given** `.github/CODEOWNERS` and the protection settings
@@ -66,7 +66,7 @@ Verify: A direct push to `main` is rejected; a pull request without the `build` 
 ## Notes
 
 - hitl: the GitHub branch-protection and repository settings need a person, and the license needs an owner's decision.
-- Unknown: which license, if any? The repository is public; with no license, default copyright applies. `java-microservices-setup.md` §1 records "No license yet unless you want one". Criterion 3 accepts a dated decision to stay unlicensed, so this question does not block the story.
+- Decision 2026-12-03: Repository license is **Apache-2.0**. Chosen for the Java ecosystem fit, the explicit patent grant, and permissive reuse; the client's `libsignal` AGPL question stays separate (Q-009, story 5.2 / #25). `LICENSE` and the README's `## License` section landed with this decision, so criterion 3 now needs only `.editorconfig`.
 - Assumption: no source names `.editorconfig`; the editor baseline is adopted as an engineering baseline (UTF-8, LF, four-space Java indent) and the owner may waive it.
 - Decision 2026-12-03: Kept as its own story rather than folded into the send/read journey, because its steps are repository settings and a legal choice rather than code; the owner approved that split on 2026-12-03.
-- Verified 2026-12-03: `main` already requires a pull request, enforces the rule for admins, requires the `build` check with `strict=false`, and requires zero approvals; `.github/CODEOWNERS` (`* @tariqhusein`) exists. Criteria 1 and 2 therefore hold before any change, and criterion 4 holds as configuration but is not observable as a review request on the owner's own pull requests. Criteria 3 and 5 are the remaining work: `LICENSE` and `.editorconfig` are absent, and `.github/ISSUE_TEMPLATE/` does not exist.
+- Verified 2026-12-03: `main` already requires a pull request, enforces the rule for admins, requires the `build` check with `strict=false`, and requires zero approvals; `.github/CODEOWNERS` (`* @tariqhusein`) exists. Criteria 1 and 2 therefore hold before any change, and criterion 4 holds as configuration but is not observable as a review request on the owner's own pull requests. Criterion 3 is down to `.editorconfig`; criterion 5 remains, because `.github/ISSUE_TEMPLATE/` does not exist.
