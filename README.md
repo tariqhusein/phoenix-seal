@@ -67,4 +67,6 @@ Local infrastructure dependencies will be provided under `infra/compose/` (Postg
 
 ## License
 
-TBD. Note: Signal Protocol client libraries (e.g., `libsignal-client`) are AGPL-3.0; licensing implications must be reviewed before distributing clients.
+Apache License 2.0. See [LICENSE](LICENSE).
+
+The server contains no Signal Protocol library code. The client will link `libsignal-client` (AGPL-3.0); that decision is tracked separately (Q-009) and must be settled before any client is distributed.
