@@ -1,12 +1,12 @@
-# Planned stories for the encrypted walking skeleton, in build order.
+﻿# Planned stories for the encrypted walking skeleton, in build order.
 
 [[entry]]
 id = 4
 type = "story"
 title = "API, event, and ADR conventions are written down"
-description = "One ADR fixes the error model, correlation ID, idempotency header, event naming, and ciphertext envelope shape before services multiply them."
-verify = "The ADR is accepted; a reviewer can derive request and event shapes from it alone, and later tickets reference it."
-covers = []
+description = "One ADR fixes the error model, correlation ID, idempotency key, event naming, and ciphertext envelope shape before services multiply them."
+verify = "The ADR is accepted; a reviewer can derive the request, response, error, and message.created.v1 shapes and their status codes from it alone."
+covers = ["R5"]
 after = []
 hitl = true
 risk = "medium"
@@ -16,21 +16,22 @@ refine = true
 id = 3
 type = "story"
 title = "The repository enforces its own baseline"
-description = "Main is protected, the license and editor baseline exist, and CI is the required check."
-verify = "A direct push to main is rejected; a pull request without the CI check cannot merge; LICENSE and .editorconfig are present."
-covers = []
+description = "Main is protected, the license and editor baseline are settled, and CI is the required check."
+verify = "A direct push to main is rejected; a pull request without the build check cannot merge; LICENSE or a recorded unlicensed decision exists, and .editorconfig is present."
+covers = ["R7"]
 after = []
 hitl = true
 risk = "low"
 refine = true
+unknown = "which license, if any"
 
 [[entry]]
 id = 1
 type = "story"
 title = "Send and read an encrypted message end-to-end"
-description = "A registered device publishes public key bundles, sends ciphertext envelopes through the gateway, and reads history in order with safe retries."
-verify = "Two simulated devices on the local stack exchange a message; a repeated clientMessageId returns the same message and seq; history pages by beforeSeq and long-polls by afterSeq."
-covers = []
+description = "A dev-seeded device publishes public key bundles, sends ciphertext envelopes through the gateway, and reads history in order with safe retries."
+verify = "Two simulated devices on the local stack exchange a message; a repeated clientMessageId returns the same message and seq; a different body under it returns 409; history pages by beforeSeq and long-polls by afterSeq; the smoke run records send p95 against B-1."
+covers = ["R1", "R2", "R3", "R5", "R6"]
 after = [4]
 hitl = false
 risk = "high"
@@ -41,8 +42,8 @@ id = 2
 type = "story"
 title = "Message creation reaches the broker through the outbox"
 description = "A committed message produces exactly one message.created.v1 event, even across relay restarts."
-verify = "Stop the relay mid-publish, restart it, and the topic holds one event per message with no duplicates after consumer dedupe."
-covers = []
+verify = "Stop the relay mid-publish, restart it, and the topic holds one event per message with no duplicates after consumer dedupe; the event carries no ciphertext or keyMetadata; the smoke run records publish p95 against B-5."
+covers = ["R4", "R6"]
 after = [1]
 hitl = false
 risk = "medium"
