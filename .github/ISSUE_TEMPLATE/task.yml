@@ -1,0 +1,27 @@
+name: Task
+description: File a task or feature request for PhoenixSeal
+title: "[Task] "
+labels: ["task"]
+assignees: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for proposing a task! Please fill out the form below.
+  - type: input
+    id: description
+    attributes:
+      label: Description
+      description: Clear and concise description of the task or feature.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Acceptance criteria
+      description: Checklist of criteria that must be met for this task to be considered complete.
+      placeholder: |
+        - [ ] Criterion 1
+        - [ ] Criterion 2
+    validations:
+      required: true
