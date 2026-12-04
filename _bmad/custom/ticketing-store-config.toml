@@ -1,7 +1,0 @@
-# GitHub Issues store for PhoenixSeal. Base rule set: the bmad-agent-po skill's config/github-ticketing.toml.
-# The initiative is a milestone; epics and stories are issues with sub-issue links.
-# Project #2 (PhoenixSeal) carries Status, Priority, Size, and Phase; it is updated alongside the store.
-
-[tickets]
-store = "github"
-repo = "tariqhusein/phoenix-seal"
