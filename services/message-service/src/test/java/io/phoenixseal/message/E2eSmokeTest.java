@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
 import javax.crypto.Mac;
@@ -201,7 +202,7 @@ class E2eSmokeTest {
     envelope.setRecipientDeviceId(recipientDeviceId);
     envelope.setCiphertext(
         Base64.getEncoder().encodeToString("ciphertext-bytes".getBytes(StandardCharsets.UTF_8)));
-    envelope.setKeyMetadata(mapper.createObjectNode().put("scheme", "signal-v1"));
+    envelope.setKeyMetadata(Map.of("scheme", "signal-v1"));
     send.setEnvelopes(List.of(envelope));
     return send;
   }

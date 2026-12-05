@@ -1,7 +1,6 @@
 package io.phoenixseal.message.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import io.phoenixseal.common.web.RequestRejectedException;
@@ -252,37 +251,23 @@ public class SendService {
   }
 
   @SuppressWarnings("unchecked")
-  private Object canonicalNode(JsonNode node) {
-    if (node.isObject()) {
-      List<String> names = new ArrayList<>();
-      node.fieldNames().forEachRemaining(names::add);
-      names.sort(String::compareTo);
-      LinkedHashMap<String, Object> map = new LinkedHashMap<>();
+  private Object canonicalNode(Object node) {
+    if (node instanceof Map<?, ?> map) {
+      List<String> names = map.keySet().stream().map(String::valueOf).sorted().toList();
+      LinkedHashMap<String, Object> m = new LinkedHashMap<>();
       for (String name : names) {
-        map.put(name, canonicalNode(node.get(name)));
+        m.put(name, canonicalNode(map.get(name)));
       }
-      return map;
+      return m;
     }
-    if (node.isArray()) {
-      List<Object> list = new ArrayList<>();
-      for (JsonNode element : node) {
-        list.add(canonicalNode(element));
+    if (node instanceof List<?> list) {
+      List<Object> out = new ArrayList<>();
+      for (Object element : list) {
+        out.add(canonicalNode(element));
       }
-      return list;
+      return out;
     }
-    if (node.isTextual()) {
-      return node.asText();
-    }
-    if (node.isNumber()) {
-      return node.numberValue();
-    }
-    if (node.isBoolean()) {
-      return node.asBoolean();
-    }
-    if (node.isNull()) {
-      return null;
-    }
-    return node.asText();
+    return node;
   }
 
   private static String hex(byte[] bytes) {
@@ -366,11 +351,13 @@ public class SendService {
 
         if (envelope.getKeyMetadata() == null) {
           errors.add(field(prefix + "/keyMetadata", "required", "required"));
-        } else if (!envelope.getKeyMetadata().isObject()) {
+        } else if (!(envelope.getKeyMetadata() instanceof Map)) {
           errors.add(field(prefix + "/keyMetadata", "invalid-format", "must be an object"));
         } else {
-          JsonNode scheme = envelope.getKeyMetadata().get("scheme");
-          if (scheme == null || !"signal-v1".equals(scheme.asText())) {
+          @SuppressWarnings("unchecked")
+          Map<String, Object> keyMetadata = (Map<String, Object>) envelope.getKeyMetadata();
+          Object scheme = keyMetadata.get("scheme");
+          if (scheme == null || !"signal-v1".equals(String.valueOf(scheme))) {
             errors.add(
                 field(prefix + "/keyMetadata/scheme", "invalid-format", "must be signal-v1"));
           }
