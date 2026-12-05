@@ -1,0 +1,510 @@
+openapi: 3.0.3
+info:
+  title: PhoenixSeal Key Service API
+  version: 0.1.0
+  description: |
+    Public key bundle API of the PhoenixSeal encrypted walking skeleton (ADR-0002).
+
+    A client publishes one bundle per device and fetches every registered device's public
+    bundle for a user. The service stores public material only: there is no field for a
+    secret or seed, and unknown request fields are rejected.
+
+    Sender identity is never read from a request body: the `sub` and `dev` claims come from
+    the bearer token. Every error response uses `application/problem+json`.
+servers:
+  - url: http://localhost:8081
+    description: Local key service.
+tags:
+  - name: keys
+    description: Publishing and fetching public device key bundles.
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/users/{userId}/devices/{deviceId}/keys:
+    put:
+      operationId: publishDeviceKeys
+      summary: Publish a device's public key bundle
+      description: |
+        The token's `sub` claim must equal the path `userId`; otherwise `403 forbidden`.
+        Device ownership cannot be proven until the device registry exists, so the row records
+        the claim for a later epic to reconcile.
+
+        Idempotent by content: re-publishing the same bundle is a no-op, and a higher
+        `signedPreKey.keyId` replaces the current signed prekey. One-time prekeys are appended
+        by `keyId` and an existing id is never overwritten. A publish that would leave more
+        than 200 unused one-time prekeys for the device is `400 validation-failed`.
+
+        `signatureScheme` `xeddsa` is accepted. `ed25519` is declared for a future client but
+        is rejected with `400 validation-failed` in this phase. The 32-byte Montgomery
+        identity key is converted to an Edwards point and the signed-prekey signature is
+        verified before storage; an invalid signature is `400 validation-failed`, not `403`.
+      tags:
+        - keys
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - $ref: '#/components/parameters/DeviceId'
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KeyBundlePublishRequest'
+      responses:
+        "204":
+          description: Key bundle stored; no response body.
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/XCorrelationId'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "405":
+          $ref: '#/components/responses/MethodNotAllowed'
+        "413":
+          $ref: '#/components/responses/PayloadTooLarge'
+        "415":
+          $ref: '#/components/responses/UnsupportedMediaType'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/users/{userId}/keys:
+    get:
+      operationId: getUserKeyBundle
+      summary: Fetch every device bundle for a user
+      description: |
+        Any authenticated device may fetch any user's public bundle; that is what makes a
+        first message possible.
+
+        Returns one entry per registered device, including the caller's own device. The signed
+        prekey is the entry with the highest `keyId` for that device. At most one unused
+        one-time prekey is returned per device and it is consumed atomically when selected;
+        when none remain, `oneTimePreKey` is `null`. Every successful fetch consumes a prekey,
+        so a blind retry burns one.
+
+        An unknown or empty user returns `200 OK` with `devices: []` and never `404`: the
+        key service does not read the user store and must not become an oracle for which
+        users exist.
+      tags:
+        - keys
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        "200":
+          description: Every device bundle of the user, possibly an empty list.
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/XCorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyBundleResponse'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "405":
+          $ref: '#/components/responses/MethodNotAllowed'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Bearer JWT. The `sub` claim is the caller's user id and the `dev` claim is the
+        caller's device id; both are required on every request.
+  parameters:
+    CorrelationId:
+      name: X-Correlation-ID
+      in: header
+      required: false
+      description: |
+        Optional trace key, 16-64 chars from `A-Z a-z 0-9 . _ -`. An absent or invalid value
+        is replaced, never rejected, and the effective value is echoed on the response.
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 64
+        pattern: '^[A-Za-z0-9._-]+$'
+    UserId:
+      name: userId
+      in: path
+      required: true
+      description: User identifier (RFC 9562 canonical UUID string).
+      schema:
+        type: string
+        format: uuid
+    DeviceId:
+      name: deviceId
+      in: path
+      required: true
+      description: Device identifier (RFC 9562 canonical UUID string).
+      schema:
+        type: string
+        format: uuid
+  headers:
+    XCorrelationId:
+      description: Correlation identifier echoed on every response.
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 64
+        pattern: '^[A-Za-z0-9._-]+$'
+        example: 4c2b8e0d-5f1a-4b7c-9d3e-6a8b0c2d4e6f
+    WWWAuthenticate:
+      description: Bearer challenge for a missing or invalid token.
+      schema:
+        type: string
+        example: Bearer
+    Allow:
+      description: Verbs supported on the requested path.
+      schema:
+        type: string
+        example: GET, PUT
+    RetryAfter:
+      description: Whole seconds before the client may retry.
+      schema:
+        type: integer
+        minimum: 0
+  responses:
+    BadRequest:
+      description: |
+        `400 validation-failed`. The body fails schema, enum, range, well-formedness, or
+        carries an unknown field; an invalid signed-prekey signature is also this code. The
+        problem body carries a non-empty `errors[]` array.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/XCorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: |
+        `401 unauthorized`. The token is missing, malformed, expired, has the wrong issuer,
+        or has the wrong signature. The token is never echoed.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/XCorrelationId'
+        WWW-Authenticate:
+          $ref: '#/components/headers/WWWAuthenticate'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: |
+        `403 forbidden`. The token's `sub` does not match the path `userId`, or the same
+        `deviceId` is being republished under a different `userId`.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/XCorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: |
+        `404 not-found`. The route is unknown. The key service never returns `404` for an
+        unknown user.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/XCorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    MethodNotAllowed:
+      description: |
+        `405 method-not-allowed`. The verb is not supported on a known path. The `Allow`
+        header names the supported verbs.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/XCorrelationId'
+        Allow:
+          $ref: '#/components/headers/Allow'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    IdempotencyConflict:
+      description: |
+        `409 idempotency-conflict`. Declared for the stable error catalog; neither key
+        operation is keyed by `clientMessageId`, so this code is not emitted by them.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/XCorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    PayloadTooLarge:
+      description: |
+        `413 payload-too-large`. The request body exceeds 4 MiB. No `errors[]`; `detail`
+        names the offending field.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/XCorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    UnsupportedMediaType:
+      description: |
+        `415 unsupported-media-type`. The request `Content-Type` is not `application/json`.
+        The request body is not echoed.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/XCorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    RateLimited:
+      description: |
+        `429 rate-limited`. Declared for the stable error catalog; not emitted by the Phase 0
+        skeleton because no limiter exists yet. When active it carries `Retry-After` in whole
+        seconds.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/XCorrelationId'
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InternalError:
+      description: |
+        `500 internal-error`. An unhandled exception occurred. `detail` is a fixed constant;
+        the correlation id is the only diagnostic returned.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/XCorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ServiceUnavailable:
+      description: |
+        `503 service-unavailable`. The database is unreachable or migrations are not applied.
+        Readiness is red at the same time.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/XCorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    KeyBundlePublishRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - registrationId
+        - identityKey
+        - signatureScheme
+        - signedPreKey
+      properties:
+        registrationId:
+          type: integer
+          minimum: 1
+          maximum: 16383
+          description: |
+            Opaque to the server: stored and returned, never interpreted, so a client that is
+            not libsignal may choose any value in range.
+        identityKey:
+          type: string
+          format: byte
+          description: |
+            Base64 string that decodes to exactly 32 bytes. Under `xeddsa` these bytes are a
+            Curve25519 Montgomery u-coordinate; the server converts them before verification.
+        signatureScheme:
+          type: string
+          enum:
+            - xeddsa
+          description: |
+            Accepted value in this phase: `xeddsa`, a Signal XEdDSA signature over
+            `signedPreKey.publicKey`. `ed25519` is declared for a future native-Edwards
+            client but is rejected with `400 validation-failed` here.
+        signedPreKey:
+          $ref: '#/components/schemas/SignedPreKeyView'
+        oneTimePreKeys:
+          type: array
+          maxItems: 100
+          description: |
+            New one-time prekeys, 0-100 entries. Omitted or empty means no new prekeys. An id
+            already stored for the device is ignored, never overwritten.
+          items:
+            $ref: '#/components/schemas/OneTimePreKey'
+    SignedPreKeyView:
+      type: object
+      additionalProperties: false
+      required:
+        - keyId
+        - publicKey
+        - signature
+      properties:
+        keyId:
+          type: integer
+          minimum: 0
+          description: Non-negative; the highest published id becomes current.
+        publicKey:
+          type: string
+          format: byte
+          description: Base64 string that decodes to exactly 32 bytes.
+        signature:
+          type: string
+          format: byte
+          description: |
+            Base64 string that decodes to exactly 64 bytes: an XEdDSA signature over the 32
+            raw bytes of `publicKey`.
+    OneTimePreKey:
+      type: object
+      additionalProperties: false
+      required:
+        - keyId
+        - publicKey
+      properties:
+        keyId:
+          type: integer
+          minimum: 0
+        publicKey:
+          type: string
+          format: byte
+          description: Base64 string that decodes to exactly 32 bytes.
+    KeyBundleResponse:
+      type: object
+      required:
+        - userId
+        - devices
+      properties:
+        userId:
+          type: string
+          format: uuid
+        devices:
+          type: array
+          description: One entry per registered device, possibly empty.
+          items:
+            $ref: '#/components/schemas/DeviceKeyBundle'
+    DeviceKeyBundle:
+      type: object
+      required:
+        - deviceId
+        - registrationId
+        - identityKey
+        - signatureScheme
+        - signedPreKey
+        - oneTimePreKey
+      properties:
+        deviceId:
+          type: string
+          format: uuid
+        registrationId:
+          type: integer
+          minimum: 1
+          maximum: 16383
+          description: Opaque to the server; returned exactly as published.
+        identityKey:
+          type: string
+          format: byte
+          description: Base64 string that decodes to exactly 32 bytes.
+        signatureScheme:
+          type: string
+          enum:
+            - xeddsa
+        signedPreKey:
+          $ref: '#/components/schemas/SignedPreKeyView'
+        oneTimePreKey:
+          $ref: '#/components/schemas/OneTimePreKeyView'
+    OneTimePreKeyView:
+      type: object
+      nullable: true
+      description: |
+        At most one unused prekey per device, consumed atomically when selected. `null` when
+        none remain; a client may still build a session without it.
+      properties:
+        keyId:
+          type: integer
+          minimum: 0
+        publicKey:
+          type: string
+          format: byte
+          description: Base64 string that decodes to exactly 32 bytes.
+    Problem:
+      type: object
+      description: |
+        RFC 7807 problem body (ADR-0002 section 6). `errors` is present only for
+        `validation-failed`.
+      required:
+        - type
+        - title
+        - status
+        - detail
+        - instance
+        - code
+        - correlationId
+      properties:
+        type:
+          type: string
+          description: '`urn:phoenixseal:problem:<code>`; never `about:blank`.'
+          example: urn:phoenixseal:problem:validation-failed
+        title:
+          type: string
+          description: One short, stable sentence per code, safe to show a user.
+        status:
+          type: integer
+          description: Duplicates the HTTP status.
+        detail:
+          type: string
+          description: Human-readable, request-specific text authored from constants.
+        instance:
+          type: string
+          description: The request path, without the query string.
+        code:
+          type: string
+          description: Stable machine code; clients branch on this value.
+          example: validation-failed
+        correlationId:
+          type: string
+          description: Same value as the `X-Correlation-ID` response header.
+        errors:
+          type: array
+          description: Present only for `validation-failed`, and non-empty.
+          items:
+            $ref: '#/components/schemas/ProblemField'
+    ProblemField:
+      type: object
+      required:
+        - pointer
+        - code
+        - detail
+      properties:
+        pointer:
+          type: string
+          description: |
+            RFC 6901 JSON Pointer into the request body, or a query parameter name prefixed
+            with `?` (for example `?wait`).
+        code:
+          type: string
+          enum:
+            - required
+            - too-large
+            - invalid-format
+            - unknown-field
+            - not-allowed
+        detail:
+          type: string
+          description: Human-readable, request-specific text authored from constants.

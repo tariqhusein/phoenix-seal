@@ -1,0 +1,14 @@
+openapi: 3.0.3
+info:
+  title: PhoenixSeal Presence Service API
+  version: 0.1.0
+  description: |
+    Phase 0 service shell. No endpoints are implemented yet.
+
+    This document exists so every service ships a versioned OpenAPI entry point. The `paths`
+    object is intentionally empty until the presence API is designed; it must not be filled
+    with invented operations.
+servers:
+  - url: http://localhost:8086
+    description: Local presence service.
+paths: {}
