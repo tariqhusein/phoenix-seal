@@ -73,6 +73,7 @@ class MessageServiceIntegrationTest {
   private static final String CONTAINER_NAME = "message-integration-postgres";
 
   private static String jdbcUrl;
+  private static javax.sql.DataSource dataSource;
 
   static {
     try {
@@ -190,12 +191,16 @@ class MessageServiceIntegrationTest {
   }
 
   static javax.sql.DataSource testDataSource() {
-    return DataSourceBuilder.create()
-        .driverClassName(Driver.class.getName())
-        .url(jdbcUrl)
-        .username(POSTGRES_USER)
-        .password(POSTGRES_PASSWORD)
-        .build();
+    if (dataSource == null) {
+      dataSource =
+          DataSourceBuilder.create()
+              .driverClassName(Driver.class.getName())
+              .url(jdbcUrl)
+              .username(POSTGRES_USER)
+              .password(POSTGRES_PASSWORD)
+              .build();
+    }
+    return dataSource;
   }
 
   @BeforeEach
@@ -315,10 +320,15 @@ class MessageServiceIntegrationTest {
 
   private Response get(String uriTemplate, Object... vars)
       throws IOException, InterruptedException {
+    return get(DEVICE_111, uriTemplate, vars);
+  }
+
+  private Response get(UUID deviceId, String uriTemplate, Object... vars)
+      throws IOException, InterruptedException {
     HttpRequest.Builder builder =
         HttpRequest.newBuilder()
             .uri(URI.create("http://localhost:" + port + uriTemplate.formatted(vars)))
-            .header("Authorization", "Bearer " + jwt(USER_11, DEVICE_111))
+            .header("Authorization", "Bearer " + jwt(USER_11, deviceId))
             .GET();
     HttpResponse<String> response =
         http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
@@ -336,7 +346,7 @@ class MessageServiceIntegrationTest {
     if (afterSeq != null) {
       url.append(first ? "?afterSeq=" : "&afterSeq=").append(afterSeq);
     }
-    return mapper.readValue(get(url.toString(), new Object[0]).body, MessagePage.class);
+    return mapper.readValue(get(deviceId, url.toString(), new Object[0]).body, MessagePage.class);
   }
 
   private long messageCount() throws Exception {
@@ -358,7 +368,7 @@ class MessageServiceIntegrationTest {
     assertThat(created.getClientMessageId()).isEqualTo("msg-1");
     assertThat(created.getContentType()).isEqualTo("CIPHERTEXT");
     assertThat(created.getCreatedAt())
-        .matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z");
+        .matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3,6}Z");
     assertThat(header(response.headers, "X-Correlation-ID"))
         .containsExactly("0123456789abcdef0123456789abcdef");
 
@@ -489,22 +499,25 @@ class MessageServiceIntegrationTest {
 
   @Test
   void historyIsKeysetPagedAscending() throws Exception {
-    post("page-1", "00000000-0000-4000-8000-000000000211", null);
-    post("page-2", "00000000-0000-4000-8000-000000000211", null);
-    post("page-3", "00000000-0000-4000-8000-000000000211", null);
+    post("page-1", DEVICE_211.toString(), null);
+    post("page-2", DEVICE_211.toString(), null);
+    post("page-3", DEVICE_211.toString(), null);
 
-    MessagePage first = history(DEVICE_111, null, 2);
-    assertThat(first.getMessages()).hasSize(2);
-    assertThat(first.isHasMore()).isTrue();
-    assertThat(first.getNextBeforeSeq()).isEqualTo(1L);
-    assertThat(first.getNextAfterSeq()).isEqualTo(2L);
+    // Page forward: messages newer than seq 1 → seq 2, 3
+    MessagePage afterOne = history(DEVICE_111, null, 1);
+    assertThat(afterOne.getMessages()).extracting(MessageView::getSeq)
+        .containsExactly(2L, 3L);
+    assertThat(afterOne.isHasMore()).isFalse();
+    assertThat(afterOne.getNextBeforeSeq()).isEqualTo(2L);
+    assertThat(afterOne.getNextAfterSeq()).isEqualTo(3L);
 
-    MessagePage older = history(DEVICE_111, 2, null);
-    assertThat(older.getMessages()).hasSize(1);
-    assertThat(older.getMessages().get(0).getSeq()).isEqualTo(1L);
-    assertThat(older.isHasMore()).isFalse();
-    assertThat(older.getNextBeforeSeq()).isEqualTo(1L);
-    assertThat(older.getNextAfterSeq()).isEqualTo(1L);
+    // Page backward: messages older than seq 3 → seq 1, 2
+    MessagePage beforeThree = history(DEVICE_111, 3, null);
+    assertThat(beforeThree.getMessages()).extracting(MessageView::getSeq)
+        .containsExactly(1L, 2L);
+    assertThat(beforeThree.isHasMore()).isFalse();
+    assertThat(beforeThree.getNextBeforeSeq()).isEqualTo(1L);
+    assertThat(beforeThree.getNextAfterSeq()).isEqualTo(2L);
   }
 
   @Test

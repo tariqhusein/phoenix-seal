@@ -125,8 +125,8 @@ public class HistoryService {
                m.content_type, m.created_at, m.envelopes::text AS envelopes_json
           FROM messages m
          WHERE m.conversation_id = ?
-           AND (? IS NULL OR m.seq > ?)
-           AND (? IS NULL OR m.seq < ?)
+           AND (?::integer IS NULL OR m.seq > ?::integer)
+           AND (?::integer IS NULL OR m.seq < ?::integer)
          ORDER BY m.seq %s
          LIMIT ?\
         """
