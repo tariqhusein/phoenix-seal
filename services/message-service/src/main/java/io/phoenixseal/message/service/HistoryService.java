@@ -17,7 +17,6 @@ import io.phoenixseal.contracts.message.MessagePage;
 import io.phoenixseal.contracts.message.MessageView;
 import io.phoenixseal.message.repository.ConversationMemberRefRepository;
 import io.phoenixseal.message.repository.ConversationRefRepository;
-import io.phoenixseal.common.CorrelationIdHolder;
 import io.phoenixseal.common.web.RequestRejectedException;
 
 @Service

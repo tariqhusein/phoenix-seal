@@ -8,7 +8,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import io.phoenixseal.contracts.problem.ProblemField;
 import io.phoenixseal.message.domain.Message;
 import io.phoenixseal.message.repository.MessageRepository;
 import io.phoenixseal.common.web.RequestRejectedException;

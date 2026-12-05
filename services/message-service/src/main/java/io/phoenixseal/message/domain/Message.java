@@ -1,19 +1,29 @@
 package io.phoenixseal.message.domain;
 
 import java.time.Instant;
-import java.util.Objects;
 import java.util.UUID;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import lombok.Getter;
+import lombok.Setter;
+import lombok.EqualsAndHashCode;
+import lombok.NoArgsConstructor;
+import lombok.ToString;
 
 @Entity
 @Table(name = "messages")
+@Getter
+@Setter
+@ToString
+@EqualsAndHashCode(onlyExplicitlyIncluded = true)
+@NoArgsConstructor
 public class Message {
 
     @Id
+    @EqualsAndHashCode.Include
     @Column(name = "message_id")
     private UUID messageId;
 
@@ -43,96 +53,4 @@ public class Message {
 
     @Column(name = "created_at")
     private Instant createdAt;
-
-    public UUID getMessageId() {
-        return messageId;
-    }
-
-    public void setMessageId(UUID messageId) {
-        this.messageId = messageId;
-    }
-
-    public UUID getConversationId() {
-        return conversationId;
-    }
-
-    public void setConversationId(UUID conversationId) {
-        this.conversationId = conversationId;
-    }
-
-    public Long getSeq() {
-        return seq;
-    }
-
-    public void setSeq(Long seq) {
-        this.seq = seq;
-    }
-
-    public UUID getSenderUserId() {
-        return senderUserId;
-    }
-
-    public void setSenderUserId(UUID senderUserId) {
-        this.senderUserId = senderUserId;
-    }
-
-    public UUID getSenderDeviceId() {
-        return senderDeviceId;
-    }
-
-    public void setSenderDeviceId(UUID senderDeviceId) {
-        this.senderDeviceId = senderDeviceId;
-    }
-
-    public String getClientMessageId() {
-        return clientMessageId;
-    }
-
-    public void setClientMessageId(String clientMessageId) {
-        this.clientMessageId = clientMessageId;
-    }
-
-    public String getContentType() {
-        return contentType;
-    }
-
-    public void setContentType(String contentType) {
-        this.contentType = contentType;
-    }
-
-    public String getEnvelopes() {
-        return envelopes;
-    }
-
-    public void setEnvelopes(String envelopes) {
-        this.envelopes = envelopes;
-    }
-
-    public String getRequestHash() {
-        return requestHash;
-    }
-
-    public void setRequestHash(String requestHash) {
-        this.requestHash = requestHash;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public void setCreatedAt(Instant createdAt) {
-        this.createdAt = createdAt;
-    }
-
-    @Override
-    public boolean equals(Object o) {
-        if (this == o) return true;
-        if (!(o instanceof Message that)) return false;
-        return Objects.equals(messageId, that.messageId);
-    }
-
-    @Override
-    public int hashCode() {
-        return Objects.hash(messageId);
-    }
 }

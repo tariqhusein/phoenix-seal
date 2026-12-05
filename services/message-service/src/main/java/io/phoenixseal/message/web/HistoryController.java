@@ -14,7 +14,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import io.phoenixseal.contracts.message.MessagePage;
 import io.phoenixseal.contracts.problem.ProblemField;
 import io.phoenixseal.message.service.HistoryService;
-import io.phoenixseal.common.CorrelationIdHolder;
 import io.phoenixseal.common.web.RequestRejectedException;
 
 @RestController

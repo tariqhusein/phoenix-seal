@@ -121,7 +121,8 @@ class MessageServiceIntegrationTest {
             mac.init(new SecretKeySpec(SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
             String header = b64url("{\"alg\":\"HS256\",\"typ\":\"JWT\"}".getBytes(StandardCharsets.UTF_8));
             long exp = Instant.now().getEpochSecond() + 3600;
-            String payload = b64url(("{\"sub\":\"" + sub + "\",\"dev\":\"" + dev + "\",\"iss\":\"phoenixseal-dev\",\"exp\":" + exp + "}").getBytes(StandardCharsets.UTF_8));
+            String payload = b64url(("{\"sub\":\"" + sub + "\",\"dev\":\"" + dev
+                + "\",\"iss\":\"phoenixseal-dev\",\"exp\":" + exp + "}").getBytes(StandardCharsets.UTF_8));
             byte[] sig = mac.doFinal((header + "." + payload).getBytes(StandardCharsets.UTF_8));
             return header + "." + payload + "." + b64url(sig);
         } catch (Exception e) {
@@ -249,13 +250,17 @@ class MessageServiceIntegrationTest {
         Response first = post("replay-msg", "00000000-0000-4000-8000-000000000211", null);
         assertThat(first.status).isEqualTo(201);
 
-        Response replay = postRaw(mapper.writeValueAsString(sendRequest("replay-msg", "00000000-0000-4000-8000-000000000211")),
+        Response replay = postRaw(
+            mapper.writeValueAsString(sendRequest("replay-msg",
+                "00000000-0000-4000-8000-000000000211")),
             jwt(USER_11, DEVICE_111), "replay-msg");
         assertThat(replay.status).isEqualTo(200);
         SendMessageResponse replayed = mapper.readValue(replay.body, SendMessageResponse.class);
-        assertThat(replayed.getMessageId()).isEqualTo(mapper.readValue(first.body, SendMessageResponse.class).getMessageId());
+        assertThat(replayed.getMessageId())
+            .isEqualTo(mapper.readValue(first.body, SendMessageResponse.class).getMessageId());
         assertThat(replayed.getSeq()).isEqualTo(1L);
-        assertThat(replayed.getCreatedAt()).isEqualTo(mapper.readValue(first.body, SendMessageResponse.class).getCreatedAt());
+        assertThat(replayed.getCreatedAt())
+            .isEqualTo(mapper.readValue(first.body, SendMessageResponse.class).getCreatedAt());
 
         assertThat(messageCount()).isEqualTo(1);
         assertThat(outboxCount()).isEqualTo(1);
@@ -278,7 +283,9 @@ class MessageServiceIntegrationTest {
 
     @Test
     void idempotencyKeyMismatchIs400AndWritesNothing() throws Exception {
-        Response response = postRaw(mapper.writeValueAsString(sendRequest("mismatch-msg", "00000000-0000-4000-8000-000000000211")),
+        Response response = postRaw(
+            mapper.writeValueAsString(sendRequest("mismatch-msg",
+                "00000000-0000-4000-8000-000000000211")),
             jwt(USER_11, DEVICE_111), "different-id");
         assertThat(response.status).isEqualTo(400);
         Problem problem = mapper.readValue(response.body, Problem.class);

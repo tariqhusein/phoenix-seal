@@ -56,7 +56,8 @@ class E2eSmokeTest {
     // Known-answer XEdDSA vector; the same bundle may be published for both devices.
     private static final String IDENTITY_KEY = "lSfuaoAUbm0v1SqOTYpDAyHtWafETHmCR//1lvgoyjQ=";
     private static final String SIGNED_PUBLIC_KEY = "WHRpPgIjsSz4GnIcs7jKwVUuALbUfnL0X3dZLyW05BI=";
-    private static final String SIGNATURE = "PTgo2od/K8uXFTdCtYAMugeFBSUMyLdvIU5BnlX1nCi9k9ilPGhj/2cVIWqKJyAZaLX70aBDD3Ogr1tTGX9XAA==";
+    private static final String SIGNATURE = "PTgo2od/K8uXFTdCtYAMugeFBSUMyLdvIU5BnlX1nCi9k9ilPGhj/2cVIWqKJyAZaLX70a"
+        + "BDD3Ogr1tTGX9XAA==";
 
     private final HttpClient http = HttpClient.newHttpClient();
     private final ObjectMapper mapper = new ObjectMapper();
@@ -106,7 +107,8 @@ class E2eSmokeTest {
         assertThat(envelope.get("recipientDeviceId").asText()).isEqualTo(DEVICE_211.toString());
 
         // 6. Long-poll at head with wait=5 -> 200 empty page, nextAfterSeq echoes head.
-        HttpResponse<String> poll = get("/api/v1/conversations/" + CONVERSATION + "/messages?afterSeq=" + seq + "&wait=5",
+        HttpResponse<String> poll = get(
+            "/api/v1/conversations/" + CONVERSATION + "/messages?afterSeq=" + seq + "&wait=5",
             jwt(USER_21, DEVICE_211));
         assertThat(poll.statusCode()).isEqualTo(200);
         JsonNode pollBody = mapper.readTree(poll.body());
@@ -158,7 +160,8 @@ class E2eSmokeTest {
         mac.init(new SecretKeySpec(SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
         String header = b64url("{\"alg\":\"HS256\",\"typ\":\"JWT\"}");
         long exp = Instant.now().getEpochSecond() + 3600;
-        String payload = b64url(("{\"sub\":\"" + sub + "\",\"dev\":\"" + dev + "\",\"iss\":\"phoenixseal-dev\",\"exp\":" + exp + "}").getBytes(StandardCharsets.UTF_8));
+        String payload = b64url(("{\"sub\":\"" + sub + "\",\"dev\":\"" + dev
+            + "\",\"iss\":\"phoenixseal-dev\",\"exp\":" + exp + "}").getBytes(StandardCharsets.UTF_8));
         byte[] sig = mac.doFinal((header + "." + payload).getBytes(StandardCharsets.UTF_8));
         return header + "." + payload + "." + b64url(sig);
     }

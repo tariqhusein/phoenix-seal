@@ -25,7 +25,8 @@ public class GatewayCorrelationIdFilter implements WebFilter {
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
         String headerValue = exchange.getRequest().getHeaders().getFirst(HEADER);
-        final String correlationId = CorrelationIdHolder.isValid(headerValue) ? headerValue : CorrelationIdHolder.generate();
+        final String correlationId = CorrelationIdHolder.isValid(headerValue)
+            ? headerValue : CorrelationIdHolder.generate();
         exchange.getAttributes().put("phoenixseal.originalPath", exchange.getRequest().getPath().value());
         CorrelationIdHolder.set(correlationId);
         ServerWebExchange mutated = exchange.mutate()

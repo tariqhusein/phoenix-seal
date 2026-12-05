@@ -1,6 +1,5 @@
 package io.phoenixseal.key;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.Base64;
@@ -23,7 +22,8 @@ class XEdDsaVerifierTest {
     // signedPreKey.publicKey, identityKey converted from Curve25519 Montgomery to Edwards.
     private static final String IDENTITY_KEY = "lSfuaoAUbm0v1SqOTYpDAyHtWafETHmCR//1lvgoyjQ=";
     private static final String SIGNED_PUBLIC_KEY = "WHRpPgIjsSz4GnIcs7jKwVUuALbUfnL0X3dZLyW05BI=";
-    private static final String SIGNATURE = "PTgo2od/K8uXFTdCtYAMugeFBSUMyLdvIU5BnlX1nCi9k9ilPGhj/2cVIWqKJyAZaLX70aBDD3Ogr1tTGX9XAA==";
+    private static final String SIGNATURE = "PTgo2od/K8uXFTdCtYAMugeFBSUMyLdvIU5BnlX1nCi9k9ilPGhj/2cVIWqKJyAZaLX70a"
+        + "BDD3Ogr1tTGX9XAA==";
 
     private XEdDsaVerifier verifier() {
         return new XEdDsaVerifier();

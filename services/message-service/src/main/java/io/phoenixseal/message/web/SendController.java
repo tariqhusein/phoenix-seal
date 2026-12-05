@@ -30,8 +30,8 @@ public class SendController {
 
     @PostMapping("/api/v1/messages")
     public ResponseEntity<SendMessageResponse> send(@RequestBody SendMessageRequest request,
-                                                    @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
-                                                    HttpServletRequest httpRequest) {
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            HttpServletRequest httpRequest) {
         UUID sub = claimedId(httpRequest, "phoenixseal.sub");
         UUID dev = claimedId(httpRequest, "phoenixseal.dev");
         if (sub == null || dev == null) {
@@ -41,7 +41,8 @@ public class SendController {
         if (idempotencyKey != null && !idempotencyKey.equals(request.getClientMessageId())) {
             throw new RequestRejectedException(400, "validation-failed",
                 "Idempotency-Key header must equal clientMessageId",
-                List.of(field("/clientMessageId", "invalid-format", "Idempotency-Key header must equal clientMessageId")));
+                List.of(field("/clientMessageId", "invalid-format",
+                    "Idempotency-Key header must equal clientMessageId")));
         }
 
         SendResult result = sendService.send(request, sub, dev, CorrelationIdHolder.get());

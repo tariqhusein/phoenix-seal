@@ -26,6 +26,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 
+import io.phoenixseal.contracts.event.MessageCreatedV1;
 import io.phoenixseal.contracts.message.Envelope;
 import io.phoenixseal.contracts.message.SendMessageRequest;
 import io.phoenixseal.contracts.problem.ProblemField;
@@ -86,7 +87,8 @@ public class SendService {
         try {
             requestHash = canonicalHash(request);
         } catch (Exception e) {
-            throw new RequestRejectedException(400, "validation-failed", "The request body is not acceptable", List.of());
+            throw new RequestRejectedException(400, "validation-failed",
+                "The request body is not acceptable", List.of());
         }
         String clientMessageId = request.getClientMessageId();
 
@@ -95,7 +97,8 @@ public class SendService {
         try {
             envelopesJson = objectMapper.writeValueAsString(request.getEnvelopes());
         } catch (JsonProcessingException e) {
-            throw new RequestRejectedException(400, "validation-failed", "The request body is not acceptable", List.of());
+            throw new RequestRejectedException(400, "validation-failed",
+                "The request body is not acceptable", List.of());
         }
         if (envelopesJson.getBytes(StandardCharsets.UTF_8).length > MAX_BODY_BYTES) {
             throw new RequestRejectedException(413, "payload-too-large", "envelopes exceed 4194304 bytes", null);
@@ -155,7 +158,7 @@ public class SendService {
             envelope.setCorrelationId(correlationId);
             envelope.setConversationId(conversationId.toString());
 
-            io.phoenixseal.contracts.event.MessageCreatedV1 payload = new io.phoenixseal.contracts.event.MessageCreatedV1();
+            MessageCreatedV1 payload = new MessageCreatedV1();
             payload.setMessageId(messageId.toString());
             payload.setSeq(seq);
             payload.setSenderUserId(senderUserId.toString());
@@ -178,7 +181,8 @@ public class SendService {
             }
 
             jdbc.update(
-                "INSERT INTO outbox (event_id, event_type, version, aggregate_id, partition_key, payload, headers, created_at, next_attempt_at) "
+                "INSERT INTO outbox (event_id, event_type, version, aggregate_id, "
+                    + "partition_key, payload, headers, created_at, next_attempt_at) "
                 + "VALUES (?, 'message.created', 1, ?, ?, ?::jsonb, ?::jsonb, now(), now())",
                 messageId, conversationId, conversationId, objectMapper.writeValueAsString(envelope), headers);
         } catch (JsonProcessingException e) {

@@ -95,7 +95,8 @@ class KeyBundleIntegrationTest {
     // signedPreKey.publicKey, identityKey converted from Curve25519 Montgomery to Edwards.
     private static final String IDENTITY_KEY = "lSfuaoAUbm0v1SqOTYpDAyHtWafETHmCR//1lvgoyjQ=";
     private static final String SIGNED_PUBLIC_KEY = "WHRpPgIjsSz4GnIcs7jKwVUuALbUfnL0X3dZLyW05BI=";
-    private static final String SIGNATURE = "PTgo2od/K8uXFTdCtYAMugeFBSUMyLdvIU5BnlX1nCi9k9ilPGhj/2cVIWqKJyAZaLX70aBDD3Ogr1tTGX9XAA==";
+    private static final String SIGNATURE = "PTgo2od/K8uXFTdCtYAMugeFBSUMyLdvIU5BnlX1nCi9k9ilPGhj/2cVIWqKJyAZaLX70a"
+        + "BDD3Ogr1tTGX9XAA==";
 
     private String jwt(UUID sub, UUID dev) {
         try {
@@ -103,7 +104,8 @@ class KeyBundleIntegrationTest {
             mac.init(new SecretKeySpec(SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
             String header = b64url("{\"alg\":\"HS256\",\"typ\":\"JWT\"}");
             long exp = Instant.now().getEpochSecond() + 3600;
-            String payload = b64url("{\"sub\":\"" + sub + "\",\"dev\":\"" + dev + "\",\"iss\":\"phoenixseal-dev\",\"exp\":" + exp + "}");
+            String payload = b64url("{\"sub\":\"" + sub + "\",\"dev\":\"" + dev
+                + "\",\"iss\":\"phoenixseal-dev\",\"exp\":" + exp + "}");
             byte[] sig = mac.doFinal((header + "." + payload).getBytes(StandardCharsets.UTF_8));
             return header + "." + payload + "." + b64url(sig);
         } catch (Exception e) {
@@ -144,10 +146,12 @@ class KeyBundleIntegrationTest {
         }
     }
 
-    private Response put(UUID userId, UUID deviceId, Object body, String token) throws IOException, InterruptedException {
+    private Response put(UUID userId, UUID deviceId, Object body, String token)
+            throws IOException, InterruptedException {
         String json = body == null ? null : mapper.writeValueAsString(body);
         HttpRequest request = HttpRequest.newBuilder()
-            .uri(URI.create("http://localhost:" + port + "/api/v1/users/%s/devices/%s/keys".formatted(userId, deviceId)))
+            .uri(URI.create("http://localhost:" + port
+                + "/api/v1/users/%s/devices/%s/keys".formatted(userId, deviceId)))
             .header("Content-Type", "application/json")
             .header("Authorization", "Bearer " + token)
             .header("X-Correlation-ID", "0123456789abcdef0123456789abcdef")
@@ -203,9 +207,13 @@ class KeyBundleIntegrationTest {
         KeyBundlePublishRequest request = validBundle();
         request.getSignedPreKey().setSignature(flipLastChar(SIGNATURE));
         Response response = put(USER, DEVICE_A, request, jwt(USER, DEVICE_A));
-        System.out.println("DEBUG-FLIP-SIG: status=" + response.status + " body=[" + response.body + "] bodyNull=" + (response.body == null) + " bodyEmpty=" + (response.body == null || response.body.isEmpty()));
+        System.out.println("DEBUG-FLIP-SIG: status=" + response.status
+            + " body=[" + response.body + "]");
         assertThat(response.status).isEqualTo(400);
-        System.out.println("DEBUG-FLIP-SIG2: bodyNull=" + (response.body == null) + " bodyEmpty=" + (response.body == null || response.body.isEmpty()) + " bodyLen=" + (response.body == null ? -1 : response.body.length()) + " body=[" + response.body + "]");
+        System.out.println("DEBUG-FLIP-SIG2: bodyNull=" + (response.body == null)
+            + " bodyEmpty=" + (response.body == null || response.body.isEmpty())
+            + " bodyLen=" + (response.body == null ? -1 : response.body.length())
+            + " body=[" + response.body + "]");
         assertThat(response.body).isNotEmpty();
         assertThat(response.body).contains("validation-failed");
         assertThat(header(response.headers, "X-Correlation-ID")).isNotEmpty();
@@ -242,7 +250,9 @@ class KeyBundleIntegrationTest {
     @Test
     void publishUnknownFieldIsRejected() throws Exception {
         String body = """
-            {"registrationId":1234,"identityKey":"%s","signatureScheme":"xeddsa","privateKey":"AAAA","signedPreKey":{"keyId":7,"publicKey":"%s","signature":"%s"}}""".formatted(
+            {"registrationId":1234,"identityKey":"%s","signatureScheme":"xeddsa",
+             "privateKey":"AAAA","signedPreKey":{"keyId":7,"publicKey":"%s",
+             "signature":"%s"}}""".formatted(
             IDENTITY_KEY, SIGNED_PUBLIC_KEY, SIGNATURE);
         Response response = putRaw(USER, DEVICE_A, body, jwt(USER, DEVICE_A));
         assertThat(response.status).isEqualTo(400);
@@ -305,7 +315,8 @@ class KeyBundleIntegrationTest {
         System.out.println("DEBUG-PREKEY-GET: status=" + first.status + " body=" + first.body);
         assertThat(first.status).isEqualTo(200);
         KeyBundleResponse bundle = mapper.readValue(first.body, KeyBundleResponse.class);
-        System.out.println("DEBUG-PREKEY-GET2: bundle=" + bundle + " devices=" + (bundle.getDevices() == null ? "null" : bundle.getDevices().size()));
+        System.out.println("DEBUG-PREKEY-GET2: bundle=" + bundle
+            + " devices=" + (bundle.getDevices() == null ? "null" : bundle.getDevices().size()));
         List<DeviceKeyBundle> devices = bundle.getDevices();
         assertThat(devices).hasSize(1);
         DeviceKeyBundle device = devices.get(0);
@@ -336,7 +347,8 @@ class KeyBundleIntegrationTest {
 
     private Response putRaw(UUID userId, UUID deviceId, String body, String token) throws Exception {
         HttpRequest request = HttpRequest.newBuilder()
-            .uri(URI.create("http://localhost:" + port + "/api/v1/users/%s/devices/%s/keys".formatted(userId, deviceId)))
+            .uri(URI.create("http://localhost:" + port
+                + "/api/v1/users/%s/devices/%s/keys".formatted(userId, deviceId)))
             .header("Content-Type", "application/json")
             .header("Authorization", "Bearer " + token)
             .header("X-Correlation-ID", "0123456789abcdef0123456789abcdef")
