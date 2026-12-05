@@ -34,8 +34,8 @@ public class SendController {
       @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
       HttpServletRequest httpRequest) {
     UUID sub = claimedId(httpRequest, "phoenixseal.sub");
-    UUID dev = claimedId(httpRequest, "phoenixseal.dev");
-    if (sub == null || dev == null) {
+    UUID deviceId = claimedId(httpRequest, "phoenixseal.device");
+    if (sub == null || deviceId == null) {
       throw new RequestRejectedException(401, "unauthorized", "missing bearer token", null);
     }
 
@@ -51,7 +51,7 @@ public class SendController {
                   "Idempotency-Key header must equal clientMessageId")));
     }
 
-    SendResult result = sendService.send(request, sub, dev, CorrelationIdHolder.get());
+    SendResult result = sendService.send(request, sub, deviceId, CorrelationIdHolder.get());
 
     SendMessageResponse response = new SendMessageResponse();
     response.setMessageId(result.messageId());

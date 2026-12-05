@@ -42,11 +42,11 @@ class DevJwtValidatorTest {
     return header + "." + payloadB64 + "." + b64url(sig);
   }
 
-  private static String validPayload(String sub, String dev, long exp) {
+  private static String validPayload(String sub, String deviceId, long exp) {
     return "{\"sub\":\""
         + sub
         + "\",\"dev\":\""
-        + dev
+        + deviceId
         + "\",\"iss\":\"phoenixseal-dev\",\"exp\":"
         + exp
         + "}";
@@ -58,7 +58,7 @@ class DevJwtValidatorTest {
     String token = sign(validPayload("user-1", "device-1", exp));
     DevJwtClaims claims = validator().validate(token);
     assertThat(claims.sub()).isEqualTo("user-1");
-    assertThat(claims.dev()).isEqualTo("device-1");
+    assertThat(claims.device()).isEqualTo("device-1");
   }
 
   @Test
@@ -96,15 +96,15 @@ class DevJwtValidatorTest {
   }
 
   @Test
-  void missingSubOrDevIs401() throws Exception {
+  void missingSubOrDeviceIs401() throws Exception {
     long exp = Instant.now().getEpochSecond() + 3600;
     String noSub = "{\"dev\":\"device-1\",\"iss\":\"phoenixseal-dev\",\"exp\":" + exp + "}";
-    String noDev = "{\"sub\":\"user-1\",\"iss\":\"phoenixseal-dev\",\"exp\":" + exp + "}";
+    String noDevice = "{\"sub\":\"user-1\",\"iss\":\"phoenixseal-dev\",\"exp\":" + exp + "}";
     assertThatThrownBy(() -> validator().validate(sign(noSub)))
         .isInstanceOf(DevJwtException.class)
         .extracting(throwable -> ((DevJwtException) throwable).getStatus())
         .isEqualTo(401);
-    assertThatThrownBy(() -> validator().validate(sign(noDev)))
+    assertThatThrownBy(() -> validator().validate(sign(noDevice)))
         .isInstanceOf(DevJwtException.class)
         .extracting(throwable -> ((DevJwtException) throwable).getStatus())
         .isEqualTo(401);

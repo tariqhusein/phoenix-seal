@@ -114,7 +114,7 @@ class MessageServiceIntegrationTest {
         CONVERSATION);
   }
 
-  private String jwt(UUID sub, UUID dev) {
+  private String jwt(UUID sub, UUID deviceId) {
     try {
       Mac mac = Mac.getInstance("HmacSHA256");
       mac.init(new SecretKeySpec(SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
@@ -126,7 +126,7 @@ class MessageServiceIntegrationTest {
               ("{\"sub\":\""
                       + sub
                       + "\",\"dev\":\""
-                      + dev
+                      + deviceId
                       + "\",\"iss\":\"phoenixseal-dev\",\"exp\":"
                       + exp
                       + "}")

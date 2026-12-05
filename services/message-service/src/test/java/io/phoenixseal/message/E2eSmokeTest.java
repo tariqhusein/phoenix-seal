@@ -166,7 +166,7 @@ class E2eSmokeTest {
     return http.send(request, HttpResponse.BodyHandlers.ofString());
   }
 
-  private String jwt(UUID sub, UUID dev) throws Exception {
+  private String jwt(UUID sub, UUID deviceId) throws Exception {
     Mac mac = Mac.getInstance("HmacSHA256");
     mac.init(new SecretKeySpec(SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
     String header = b64url("{\"alg\":\"HS256\",\"typ\":\"JWT\"}");
@@ -176,7 +176,7 @@ class E2eSmokeTest {
             ("{\"sub\":\""
                     + sub
                     + "\",\"dev\":\""
-                    + dev
+                    + deviceId
                     + "\",\"iss\":\"phoenixseal-dev\",\"exp\":"
                     + exp
                     + "}")

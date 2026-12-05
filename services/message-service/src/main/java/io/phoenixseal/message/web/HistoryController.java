@@ -34,8 +34,8 @@ public class HistoryController {
       @RequestParam(defaultValue = "50") Integer limit,
       HttpServletRequest httpRequest) {
     UUID sub = claimedId(httpRequest, "phoenixseal.sub");
-    UUID dev = claimedId(httpRequest, "phoenixseal.dev");
-    if (sub == null || dev == null) {
+    UUID deviceId = claimedId(httpRequest, "phoenixseal.device");
+    if (sub == null || deviceId == null) {
       throw new RequestRejectedException(401, "unauthorized", "missing bearer token", null);
     }
 
@@ -65,7 +65,7 @@ public class HistoryController {
           400, "validation-failed", "The request is not acceptable", errors);
     }
 
-    return historyService.history(conversationId, sub, dev, beforeSeq, afterSeq, wait, limit);
+    return historyService.history(conversationId, sub, deviceId, beforeSeq, afterSeq, wait, limit);
   }
 
   private static UUID claimedId(HttpServletRequest request, String attribute) {

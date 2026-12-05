@@ -94,7 +94,7 @@ class KeyBundleIntegrationTest {
       "PTgo2od/K8uXFTdCtYAMugeFBSUMyLdvIU5BnlX1nCi9k9ilPGhj/2cVIWqKJyAZaLX70a"
           + "BDD3Ogr1tTGX9XAA==";
 
-  private String jwt(UUID sub, UUID dev) {
+  private String jwt(UUID sub, UUID deviceId) {
     try {
       Mac mac = Mac.getInstance("HmacSHA256");
       mac.init(new SecretKeySpec(SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
@@ -105,7 +105,7 @@ class KeyBundleIntegrationTest {
               "{\"sub\":\""
                   + sub
                   + "\",\"dev\":\""
-                  + dev
+                  + deviceId
                   + "\",\"iss\":\"phoenixseal-dev\",\"exp\":"
                   + exp
                   + "}");

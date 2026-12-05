@@ -74,7 +74,7 @@ public class DevJwtAuthenticationFilter extends OncePerRequestFilter {
     }
     try {
       request.setAttribute("phoenixseal.sub", UUID.fromString(claims.sub()));
-      request.setAttribute("phoenixseal.dev", UUID.fromString(claims.dev()));
+      request.setAttribute("phoenixseal.device", UUID.fromString(claims.device()));
     } catch (IllegalArgumentException e) {
       writeUnauthorized(request, response, "invalid identity claims", CorrelationIdHolder.get());
       return;

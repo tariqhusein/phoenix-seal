@@ -72,11 +72,11 @@ public class DevJwtValidator {
         throw new DevJwtException(401, "token expired");
       }
       String sub = String.valueOf(claims.getOrDefault("sub", ""));
-      String dev = String.valueOf(claims.getOrDefault("dev", ""));
-      if (sub.isBlank() || dev.isBlank()) {
+      String device = String.valueOf(claims.getOrDefault("dev", ""));
+      if (sub.isBlank() || device.isBlank()) {
         throw new DevJwtException(401, "missing claims");
       }
-      return new DevJwtClaims(sub, dev);
+      return new DevJwtClaims(sub, device);
     } catch (DevJwtException e) {
       throw e;
     } catch (Exception e) {
