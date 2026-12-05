@@ -1,14 +1,14 @@
 package io.phoenixseal.key.domain;
 
 import java.util.UUID;
-
 import lombok.Data;
 
+/** Composite identity of a {@link OneTimePreKey}: device id plus prekey id. */
 @Data
 public class OneTimePreKeyId implements java.io.Serializable {
 
-    private static final long serialVersionUID = 1L;
+  private static final long serialVersionUID = 1L;
 
-    private UUID deviceId;
-    private Integer keyId;
+  private UUID deviceId;
+  private Integer keyId;
 }

@@ -1,13 +1,13 @@
 package io.phoenixseal.message.repository;
 
+import io.phoenixseal.message.domain.ConversationRef;
 import java.util.Optional;
 import java.util.UUID;
-
 import org.springframework.data.jpa.repository.JpaRepository;
 
-import io.phoenixseal.message.domain.ConversationRef;
-
+/** Repository for local conversation rows. */
 public interface ConversationRefRepository extends JpaRepository<ConversationRef, UUID> {
 
-    Optional<ConversationRef> findById(UUID conversationId);
+  /** Returns the local conversation record, if this service has seen it. */
+  Optional<ConversationRef> findById(UUID conversationId);
 }
