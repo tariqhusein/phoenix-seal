@@ -9,7 +9,9 @@ import io.phoenixseal.contracts.key.KeyBundleResponse;
 import io.phoenixseal.contracts.key.OneTimePreKeyView;
 import io.phoenixseal.contracts.key.SignedPreKeyView;
 import io.phoenixseal.contracts.problem.Problem;
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -22,6 +24,8 @@ import java.util.Map;
 import java.util.UUID;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.postgresql.Driver;
 import org.springframework.boot.jdbc.DataSourceBuilder;
@@ -31,36 +35,130 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.containers.wait.strategy.Wait;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * Integration tests for the key bundle contracts (PUT/publish, GET/fetch) against a real
- * Testcontainers Postgres running the real Flyway migrations.
+ * Postgres running the real Flyway migrations.
+ *
+ * <p>PostgreSQL is started directly via the Podman CLI rather than through Testcontainers'
+ * {@code @Container} support. Testcontainers 1.21.4 always starts its Ryuk container reaper
+ * ({@code DockerClientFactory.client()}-&gt;{@code ResourceReaper.init()}), and Ryuk's log-message
+ * wait strategy cannot succeed under Podman on Windows because Podman's TCP Docker API does not
+ * surface container logs through the hijacked logs endpoint. Using the Podman CLI directly avoids
+ * Ryuk entirely.
+ *
+ * <p>Before running this test, set {@code DOCKER_HOST=tcp://localhost:2375} so any Docker client
+ * can find the Podman engine exposing its Docker-compatible API on localhost:2375. The test itself
+ * shells out to the {@code podman} CLI, which locates the engine through its normal configuration.
  */
-@Testcontainers
 @SpringBootTest(
     webEnvironment = WebEnvironment.RANDOM_PORT,
     properties = {"phoenixseal.dev.jwt.secret=test-secret", "spring.flyway.enabled=true"})
 class KeyBundleIntegrationTest {
 
-  @Container
-  private static PostgreSQLContainer<?> postgres =
-      new PostgreSQLContainer<>("postgres:16-alpine")
-          .withDatabaseName("key_db")
-          .withUsername("phoenixseal")
-          .withPassword("phoenixseal")
-          // Podman over the TCP Docker API does not surface container logs through the
-          // hijacked logs endpoint, so wait on the port instead of the ready log line.
-          .waitingFor(Wait.forListeningPorts(5432));
+  private static final String POSTGRES_IMAGE = "postgres:16-alpine";
+  private static final String POSTGRES_DB = "key_db";
+  private static final String POSTGRES_USER = "phoenixseal";
+  private static final String POSTGRES_PASSWORD = "phoenixseal";
+  private static final String CONTAINER_NAME = "key-integration-postgres";
+
+  private static String jdbcUrl;
+
+  static {
+    try {
+      // Remove any leftover container from a previous run
+      runPodman("rm", "-f", CONTAINER_NAME);
+
+      // Start PostgreSQL with a random host port mapped to 5432 inside the container
+      String runOutput =
+          runPodman(
+              "run",
+              "-d",
+              "--name",
+              CONTAINER_NAME,
+              "-e",
+              "POSTGRES_DB=" + POSTGRES_DB,
+              "-e",
+              "POSTGRES_USER=" + POSTGRES_USER,
+              "-e",
+              "POSTGRES_PASSWORD=" + POSTGRES_PASSWORD,
+              "-P",
+              POSTGRES_IMAGE);
+      String containerId = runOutput.trim();
+
+      // Discover the host port mapped to container port 5432
+      String portOutput = runPodman("port", CONTAINER_NAME, "5432/tcp");
+      String hostPort = portOutput.trim().split(":")[1];
+      jdbcUrl = "jdbc:postgresql://localhost:" + hostPort + "/" + POSTGRES_DB;
+
+      // Wait for PostgreSQL to accept connections
+      waitForPostgres(hostPort);
+    } catch (Exception e) {
+      throw new IllegalStateException("Failed to start PostgreSQL container", e);
+    }
+  }
+
+  private static void waitForPostgres(String hostPort) throws Exception {
+    for (int i = 0; i < 60; i++) {
+      try (java.net.Socket socket = new java.net.Socket()) {
+        socket.connect(
+            new java.net.InetSocketAddress("localhost", Integer.parseInt(hostPort)), 1000);
+        return;
+      } catch (IOException ignored) {
+        // PostgreSQL not yet accepting connections; retry below
+      }
+      Thread.sleep(500);
+    }
+    throw new IllegalStateException("PostgreSQL did not become ready in time");
+  }
+
+  private static String runPodman(String... args) throws Exception {
+    java.util.List<String> cmd = new java.util.ArrayList<>();
+    cmd.add("podman");
+    cmd.addAll(java.util.Arrays.asList(args));
+    ProcessBuilder pb = new ProcessBuilder(cmd);
+    pb.redirectErrorStream(true);
+    Process process = pb.start();
+    String output = readFully(process.getInputStream());
+    int exitCode = process.waitFor();
+    if (exitCode != 0) {
+      throw new IOException(
+          "podman " + String.join(" ", args) + " failed (exit " + exitCode + "): " + output);
+    }
+    return output;
+  }
+
+  private static String readFully(java.io.InputStream in) throws IOException {
+    StringBuilder sb = new StringBuilder();
+    try (BufferedReader reader =
+            new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+      String line;
+      while ((line = reader.readLine()) != null) {
+        sb.append(line).append('\n');
+      }
+    }
+    return sb.toString();
+  }
+
+  @AfterAll
+  static void cleanup() {
+    try {
+      runPodman("stop", CONTAINER_NAME);
+    } catch (Exception ignored) {
+      // Best-effort stop; container may already be gone
+    }
+    try {
+      runPodman("rm", CONTAINER_NAME);
+    } catch (Exception ignored) {
+      // Best-effort remove; container may already be gone
+    }
+  }
 
   @DynamicPropertySource
   static void datasourceProperties(DynamicPropertyRegistry registry) {
-    registry.add("spring.datasource.url", postgres::getJdbcUrl);
-    registry.add("spring.datasource.username", () -> "phoenixseal");
-    registry.add("spring.datasource.password", () -> "phoenixseal");
+    registry.add("spring.datasource.url", () -> jdbcUrl);
+    registry.add("spring.datasource.username", () -> POSTGRES_USER);
+    registry.add("spring.datasource.password", () -> POSTGRES_PASSWORD);
   }
 
   private final HttpClient http = HttpClient.newHttpClient();
@@ -74,10 +172,17 @@ class KeyBundleIntegrationTest {
   static javax.sql.DataSource testDataSource() {
     return DataSourceBuilder.create()
         .driverClassName(Driver.class.getName())
-        .url(postgres.getJdbcUrl())
-        .username("phoenixseal")
-        .password("phoenixseal")
+        .url(jdbcUrl)
+        .username(POSTGRES_USER)
+        .password(POSTGRES_PASSWORD)
         .build();
+  }
+
+  @BeforeEach
+  void cleanTables() {
+    jdbc.execute("DELETE FROM one_time_prekeys");
+    jdbc.execute("DELETE FROM signed_prekeys");
+    jdbc.execute("DELETE FROM device_keys");
   }
 
   @LocalServerPort private int port;
@@ -184,7 +289,12 @@ class KeyBundleIntegrationTest {
   }
 
   private static List<String> header(Map<String, List<String>> headers, String name) {
-    return headers.getOrDefault(name, List.of());
+    for (Map.Entry<String, List<String>> e : headers.entrySet()) {
+      if (e.getKey().equalsIgnoreCase(name)) {
+        return e.getValue();
+      }
+    }
+    return List.of();
   }
 
   @Test
