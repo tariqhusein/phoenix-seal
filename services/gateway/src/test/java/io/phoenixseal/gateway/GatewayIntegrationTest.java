@@ -26,13 +26,13 @@ import org.springframework.context.ApplicationContext;
 class GatewayIntegrationTest {
 
     @LocalServerPort
-    int port;
+    private int port;
 
     @Autowired
-    ApplicationContext context;
+    private ApplicationContext context;
 
     @Autowired
-    RouteDefinitionLocator routeDefinitionLocator;
+    private RouteDefinitionLocator routeDefinitionLocator;
 
     private final HttpClient http = HttpClient.newHttpClient();
 

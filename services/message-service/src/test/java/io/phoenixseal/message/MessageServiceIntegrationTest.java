@@ -59,7 +59,7 @@ import io.phoenixseal.contracts.problem.Problem;
 class MessageServiceIntegrationTest {
 
     @Container
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine")
+    private static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine")
         .withDatabaseName("message_db")
         .withUsername("phoenixseal")
         .withPassword("phoenixseal")
@@ -75,7 +75,7 @@ class MessageServiceIntegrationTest {
     }
 
     @LocalServerPort
-    int port;
+    private int port;
 
     private final HttpClient http = HttpClient.newHttpClient();
     private final ObjectMapper mapper = new ObjectMapper();
@@ -147,9 +147,9 @@ class MessageServiceIntegrationTest {
     }
 
     private static class Response {
-        final int status;
-        final String body;
-        final Map<String, List<String>> headers;
+        private final int status;
+        private final String body;
+        private final Map<String, List<String>> headers;
 
         Response(int status, String body, Map<String, List<String>> headers) {
             this.status = status;

@@ -53,7 +53,7 @@ import io.phoenixseal.contracts.problem.Problem;
 class KeyBundleIntegrationTest {
 
     @Container
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine")
+    private static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine")
         .withDatabaseName("key_db")
         .withUsername("phoenixseal")
         .withPassword("phoenixseal")
@@ -85,7 +85,8 @@ class KeyBundleIntegrationTest {
             .build();
     }
 
-    @LocalServerPort int port;
+    @LocalServerPort
+    private int port;
 
     private static final String SECRET = "test-secret";
     private static final UUID USER = UUID.fromString("9d2e4c1b-3a5f-4e6d-8b7c-1a2b3c4d5e6f");
@@ -135,9 +136,9 @@ class KeyBundleIntegrationTest {
     }
 
     private static class Response {
-        final int status;
-        final String body;
-        final Map<String, List<String>> headers;
+        private final int status;
+        private final String body;
+        private final Map<String, List<String>> headers;
 
         Response(int status, String body, Map<String, List<String>> headers) {
             this.status = status;
