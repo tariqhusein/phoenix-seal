@@ -69,9 +69,9 @@ public class GlobalProblemHandler {
   }
 
   /** Renders an authentication failure as 401 with {@code WWW-Authenticate}. */
-  @ExceptionHandler(io.phoenixseal.common.security.DevJwtException.class)
+  @ExceptionHandler(io.phoenixseal.common.security.SharedSecretJwtException.class)
   public ResponseEntity<Problem> handle(
-      io.phoenixseal.common.security.DevJwtException ex,
+      io.phoenixseal.common.security.SharedSecretJwtException ex,
       HttpServletRequest request,
       HttpServletResponse response) {
     response.setHeader("WWW-Authenticate", "Bearer");

@@ -2,9 +2,9 @@ package io.phoenixseal.common.web;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.phoenixseal.common.CorrelationIdHolder;
-import io.phoenixseal.common.security.DevJwtClaims;
-import io.phoenixseal.common.security.DevJwtException;
-import io.phoenixseal.common.security.DevJwtValidator;
+import io.phoenixseal.common.security.SharedSecretJwtClaims;
+import io.phoenixseal.common.security.SharedSecretJwtException;
+import io.phoenixseal.common.security.SharedSecretJwtValidator;
 import io.phoenixseal.contracts.problem.Problem;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -19,24 +19,25 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Servlet dev-JWT authentication filter. Protects {@code /api/v1/**}: a valid HS256 dev JWT with
- * claims {@code sub} and {@code dev} is required, otherwise 401 {@code application/problem+json}
- * with {@code WWW-Authenticate: Bearer}. The token is never echoed in error bodies (ADR-0002
- * &#167;1, &#167;6).
+ * Servlet shared-secret JWT authentication filter. Protects {@code /api/v1/**}: a valid HS256 JWT
+ * signed with the shared secret and carrying claims {@code sub} and {@code dev} is required,
+ * otherwise 401 {@code application/problem+json} with {@code WWW-Authenticate: Bearer}. The token
+ * is never echoed in error bodies (ADR-0002 &#167;1, &#167;6).
  */
 @Component
-public class DevJwtAuthenticationFilter extends OncePerRequestFilter {
+public class SharedSecretJwtAuthenticationFilter extends OncePerRequestFilter {
 
-  private static final Logger LOG = LoggerFactory.getLogger(DevJwtAuthenticationFilter.class);
+  private static final Logger LOG =
+      LoggerFactory.getLogger(SharedSecretJwtAuthenticationFilter.class);
 
   private static final String HEADER = "Authorization";
   private static final String BEARER = "Bearer ";
 
-  private final DevJwtValidator validator;
+  private final SharedSecretJwtValidator validator;
   private final ObjectMapper mapper = new ObjectMapper();
 
-  /** Wires the filter to the shared dev-JWT validator. */
-  public DevJwtAuthenticationFilter(DevJwtValidator validator) {
+  /** Wires the filter to the shared-secret JWT validator. */
+  public SharedSecretJwtAuthenticationFilter(SharedSecretJwtValidator validator) {
     this.validator = validator;
   }
 
@@ -62,13 +63,13 @@ public class DevJwtAuthenticationFilter extends OncePerRequestFilter {
       HttpServletRequest request, HttpServletResponse response, FilterChain chain)
       throws ServletException, IOException {
     String auth = request.getHeader(HEADER);
-    DevJwtClaims claims;
+    SharedSecretJwtClaims claims;
     try {
       if (auth == null || !auth.startsWith(BEARER)) {
-        throw new DevJwtException(401, "missing bearer token");
+        throw new SharedSecretJwtException(401, "missing bearer token");
       }
       claims = validator.validate(auth.substring(BEARER.length()));
-    } catch (DevJwtException e) {
+    } catch (SharedSecretJwtException e) {
       writeUnauthorized(request, response, e.getMessage(), CorrelationIdHolder.get());
       return;
     }

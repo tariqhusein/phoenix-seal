@@ -3,9 +3,9 @@ package io.phoenixseal.key;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import io.phoenixseal.common.security.DevJwtClaims;
-import io.phoenixseal.common.security.DevJwtException;
-import io.phoenixseal.common.security.DevJwtValidator;
+import io.phoenixseal.common.security.SharedSecretJwtClaims;
+import io.phoenixseal.common.security.SharedSecretJwtException;
+import io.phoenixseal.common.security.SharedSecretJwtValidator;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Base64;
@@ -14,15 +14,15 @@ import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.Test;
 
 /**
- * Unit tests for {@link DevJwtValidator} (HS256 signature, issuer/expiry/claims validation,
- * base64url canonicalization). No Testcontainers needed.
+ * Unit tests for {@link SharedSecretJwtValidator} (HS256 signature, issuer/expiry/claims
+ * validation, base64url canonicalization). No Testcontainers needed.
  */
-class DevJwtValidatorTest {
+class SharedSecretJwtValidatorTest {
 
   private static final String SECRET = "test-secret";
 
-  private DevJwtValidator validator() {
-    return new DevJwtValidator(SECRET);
+  private SharedSecretJwtValidator validator() {
+    return new SharedSecretJwtValidator(SECRET);
   }
 
   private static String b64url(byte[] bytes) {
@@ -56,7 +56,7 @@ class DevJwtValidatorTest {
   void validTokenReturnsClaims() throws Exception {
     long exp = Instant.now().getEpochSecond() + 3600;
     String token = sign(validPayload("user-1", "device-1", exp));
-    DevJwtClaims claims = validator().validate(token);
+    SharedSecretJwtClaims claims = validator().validate(token);
     assertThat(claims.sub()).isEqualTo("user-1");
     assertThat(claims.device()).isEqualTo("device-1");
   }
@@ -68,8 +68,8 @@ class DevJwtValidatorTest {
     String header = b64url("{\"alg\":\"HS256\",\"typ\":\"JWT\"}");
     String token = header + "." + payload + "." + b64url(new byte[32]); // wrong signature
     assertThatThrownBy(() -> validator().validate(token))
-        .isInstanceOf(DevJwtException.class)
-        .extracting(throwable -> ((DevJwtException) throwable).getStatus())
+        .isInstanceOf(SharedSecretJwtException.class)
+        .extracting(throwable -> ((SharedSecretJwtException) throwable).getStatus())
         .isEqualTo(401);
   }
 
@@ -80,8 +80,8 @@ class DevJwtValidatorTest {
         "{\"sub\":\"user-1\",\"dev\":\"device-1\",\"iss\":\"wrong-issuer\",\"exp\":" + exp + "}";
     String token = sign(payload);
     assertThatThrownBy(() -> validator().validate(token))
-        .isInstanceOf(DevJwtException.class)
-        .extracting(throwable -> ((DevJwtException) throwable).getStatus())
+        .isInstanceOf(SharedSecretJwtException.class)
+        .extracting(throwable -> ((SharedSecretJwtException) throwable).getStatus())
         .isEqualTo(401);
   }
 
@@ -90,8 +90,8 @@ class DevJwtValidatorTest {
     long exp = Instant.now().getEpochSecond() - 3600;
     String token = sign(validPayload("user-1", "device-1", exp));
     assertThatThrownBy(() -> validator().validate(token))
-        .isInstanceOf(DevJwtException.class)
-        .extracting(throwable -> ((DevJwtException) throwable).getStatus())
+        .isInstanceOf(SharedSecretJwtException.class)
+        .extracting(throwable -> ((SharedSecretJwtException) throwable).getStatus())
         .isEqualTo(401);
   }
 
@@ -101,12 +101,12 @@ class DevJwtValidatorTest {
     String noSub = "{\"dev\":\"device-1\",\"iss\":\"phoenixseal-dev\",\"exp\":" + exp + "}";
     String noDevice = "{\"sub\":\"user-1\",\"iss\":\"phoenixseal-dev\",\"exp\":" + exp + "}";
     assertThatThrownBy(() -> validator().validate(sign(noSub)))
-        .isInstanceOf(DevJwtException.class)
-        .extracting(throwable -> ((DevJwtException) throwable).getStatus())
+        .isInstanceOf(SharedSecretJwtException.class)
+        .extracting(throwable -> ((SharedSecretJwtException) throwable).getStatus())
         .isEqualTo(401);
     assertThatThrownBy(() -> validator().validate(sign(noDevice)))
-        .isInstanceOf(DevJwtException.class)
-        .extracting(throwable -> ((DevJwtException) throwable).getStatus())
+        .isInstanceOf(SharedSecretJwtException.class)
+        .extracting(throwable -> ((SharedSecretJwtException) throwable).getStatus())
         .isEqualTo(401);
   }
 
@@ -120,8 +120,8 @@ class DevJwtValidatorTest {
             + "."
             + b64url(new byte[32]);
     assertThatThrownBy(() -> validator().validate(token))
-        .isInstanceOf(DevJwtException.class)
-        .extracting(throwable -> ((DevJwtException) throwable).getStatus())
+        .isInstanceOf(SharedSecretJwtException.class)
+        .extracting(throwable -> ((SharedSecretJwtException) throwable).getStatus())
         .isEqualTo(401);
   }
 }

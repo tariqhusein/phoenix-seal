@@ -2,8 +2,8 @@ package io.phoenixseal.gateway;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.phoenixseal.common.CorrelationIdHolder;
-import io.phoenixseal.common.security.DevJwtException;
-import io.phoenixseal.common.security.DevJwtValidator;
+import io.phoenixseal.common.security.SharedSecretJwtException;
+import io.phoenixseal.common.security.SharedSecretJwtValidator;
 import io.phoenixseal.contracts.problem.Problem;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
@@ -18,24 +18,24 @@ import org.springframework.web.server.WebFilterChain;
 import reactor.core.publisher.Mono;
 
 /**
- * WebFlux dev-JWT authentication filter. Protects {@code /api/v1/**}: a valid HS256 dev JWT with
- * claims {@code sub} and {@code dev} is required, otherwise 401 {@code application/problem+json}
- * with {@code WWW-Authenticate: Bearer}. The token is never echoed in error bodies (ADR-0002
- * &#167;1, &#167;6).
+ * WebFlux shared-secret JWT authentication filter. Protects {@code /api/v1/**}: a valid HS256 JWT
+ * signed with the shared secret and carrying claims {@code sub} and {@code dev} is required,
+ * otherwise 401 {@code application/problem+json} with {@code WWW-Authenticate: Bearer}. The token
+ * is never echoed in error bodies (ADR-0002 &#167;1, &#167;6).
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 1000)
-public class GatewayDevJwtFilter implements WebFilter {
+public class GatewaySharedSecretJwtFilter implements WebFilter {
 
   private static final String HEADER = "Authorization";
   private static final String BEARER = "Bearer ";
 
-  private final DevJwtValidator validator;
+  private final SharedSecretJwtValidator validator;
   private final ObjectMapper mapper = new ObjectMapper();
 
-  /** Builds the filter's validator from the configured dev-JWT secret. */
-  public GatewayDevJwtFilter(@Value("${phoenixseal.dev.jwt.secret:}") String secret) {
-    this.validator = new DevJwtValidator(secret);
+  /** Builds the filter's validator from the configured shared secret. */
+  public GatewaySharedSecretJwtFilter(@Value("${phoenixseal.dev.jwt.secret:}") String secret) {
+    this.validator = new SharedSecretJwtValidator(secret);
   }
 
   @Override
@@ -47,10 +47,10 @@ public class GatewayDevJwtFilter implements WebFilter {
     String auth = exchange.getRequest().getHeaders().getFirst(HEADER);
     try {
       if (auth == null || !auth.startsWith(BEARER)) {
-        throw new DevJwtException(401, "missing bearer token");
+        throw new SharedSecretJwtException(401, "missing bearer token");
       }
       validator.validate(auth.substring(BEARER.length()));
-    } catch (DevJwtException e) {
+    } catch (SharedSecretJwtException e) {
       return writeUnauthorized(exchange, e.getMessage());
     }
     return chain.filter(exchange);

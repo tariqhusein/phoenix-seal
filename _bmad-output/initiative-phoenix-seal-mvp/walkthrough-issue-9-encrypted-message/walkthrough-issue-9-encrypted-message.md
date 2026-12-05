@@ -16,7 +16,7 @@ Source: plan `story-send-and-read-an-encrypted-message-end-to-end-plan.md` `<fro
 
 Five entry points a reader would open first, in order:
 
-1. [GatewayDevJwtFilter.java](`../../services/gateway/src/main/java/io/phoenixseal/gateway/GatewayDevJwtFilter.java`) — authenticates `/api/v1/**` with the dev JWT (HS256), returns `401 unauthorized` `application/problem+json` on failure, never echoes the token.
+1. [GatewaySharedSecretJwtFilter.java](`../../services/gateway/src/main/java/io/phoenixseal/gateway/GatewaySharedSecretJwtFilter.java`) - authenticates `/api/v1/**` with a shared-secret JWT (HS256), returns `401 unauthorized` `application/problem+json` on failure, never echoes the token.
 2. [KeyBundleController.java](`../../services/key-service/src/main/java/io/phoenixseal/key/web/KeyBundleController.java`) — `PUT /api/v1/users/{userId}/devices/{deviceId}/keys` publish and `GET /api/v1/users/{userId}/keys` fetch.
 3. [SendController.java](`../../services/message-service/src/main/java/io/phoenixseal/message/web/SendController.java`) — `POST /api/v1/messages` send entry; delegates to `SendService`.
 4. [HistoryController.java](`../../services/message-service/src/main/java/io/phoenixseal/message/web/HistoryController.java`) — `GET /api/v1/conversations/{conversationId}/messages` keyset-paged history entry.
@@ -32,8 +32,8 @@ Shared wire shapes and cross-cutting concerns live in two libraries so the two s
 - [libs/contracts key DTOs](`../../libs/contracts/src/main/java/io/phoenixseal/contracts/key/`) — `KeyBundlePublishRequest`, `KeyBundleResponse`, `DeviceKeyBundle`, `SignedPreKeyView`, `OneTimePreKeyView` (key bundle wire shapes per §2.8–§2.9).
 - [libs/contracts problem](`../../libs/contracts/src/main/java/io/phoenixseal/contracts/problem/`) — `Problem`, `ProblemField` (RFC 7807 `application/problem+json`, not Spring's `ProblemDetail`).
 - [libs/contracts event](`../../libs/contracts/src/main/java/io/phoenixseal/contracts/event/`) — `EventEnvelope<T>`, `MessageCreatedV1` (broker event envelope per §8; #9 writes the outbox row, #10 publishes).
-- [libs/common web](`../../libs/common/src/main/java/io/phoenixseal/common/web/`) — `CorrelationIdOncePerRequestFilter`, `DevJwtAuthenticationFilter`, `GlobalProblemHandler`, `RequestRejectedException` (correlation ID, dev-JWT auth, RFC 7807 mapping).
-- [libs/common security](`../../libs/common/src/main/java/io/phoenixseal/common/security/`) — `DevJwtValidator` (HS256 signature + issuer/expiry/claims validation).
+- [libs/common web](`../../libs/common/src/main/java/io/phoenixseal/common/web/`) - `CorrelationIdOncePerRequestFilter`, `SharedSecretJwtAuthenticationFilter`, `GlobalProblemHandler`, `RequestRejectedException` (correlation ID, shared-secret JWT auth, RFC 7807 mapping).
+- [libs/common security](`../../libs/common/src/main/java/io/phoenixseal/common/security/`) — `SharedSecretJwtValidator` (HS256 signature + issuer/expiry/claims validation).
 
 ## Slice: Key service ☑ (accepted)
 
@@ -61,7 +61,7 @@ Sends ciphertext envelopes in one Postgres transaction and serves keyset-paged h
 
 Terminates the dev JWT, assigns/echoes the correlation ID, and routes `/api/v1/**` to key-service (8081) and message-service (8084).
 
-- [GatewayDevJwtFilter.java](`../../services/gateway/src/main/java/io/phoenixseal/gateway/GatewayDevJwtFilter.java`) — dev-JWT auth filter.
+- [GatewaySharedSecretJwtFilter.java](`../../services/gateway/src/main/java/io/phoenixseal/gateway/GatewaySharedSecretJwtFilter.java`) - shared-secret JWT auth filter.
 - [GatewayCorrelationIdFilter.java](`../../services/gateway/src/main/java/io/phoenixseal/gateway/GatewayCorrelationIdFilter.java`) — correlation-ID adopt/generate/echo filter.
 - [GatewayApplication.java](`../../services/gateway/src/main/java/io/phoenixseal/gateway/GatewayApplication.java`) — main class, component scan scoped to `io.phoenixseal.gateway`.
 - [application.yml](`../../services/gateway/src/main/resources/application.yml`) — WebFlux routes, probes enabled, details hidden, `PHOENIXSEAL_DEV_JWT_SECRET`.
@@ -73,7 +73,7 @@ Testcontainers integration tests (default Surefire run) plus one e2e-tagged test
 
 - [KeyBundleIntegrationTest.java](`../../services/key-service/src/test/java/io/phoenixseal/key/KeyBundleIntegrationTest.java`) — publish/fetch bundles against real Postgres + Flyway.
 - [MessageServiceIntegrationTest.java](`../../services/message-service/src/test/java/io/phoenixseal/message/MessageServiceIntegrationTest.java`) — send idempotency, seq ordering, history paging, caller-device envelope, long-poll cursor echo.
-- [DevJwtValidatorTest.java](`../../services/key-service/src/test/java/io/phoenixseal/key/DevJwtValidatorTest.java`) — HS256 signature/issuer/expiry/claims unit tests (no Testcontainers).
+- [SharedSecretJwtValidatorTest.java](`../../services/key-service/src/test/java/io/phoenixseal/key/SharedSecretJwtValidatorTest.java`) — HS256 signature/issuer/expiry/claims unit tests (no Testcontainers).
 - [XEdDsaVerifierTest.java](`../../services/key-service/src/test/java/io/phoenixseal/key/XEdDsaVerifierTest.java`) — known-answer vectors: valid, flipped message, flipped signature, non-canonical `u`.
 - [E2eSmokeTest.java](`../../services/message-service/src/test/java/io/phoenixseal/message/E2eSmokeTest.java`) — `@Tag("e2e")` two-device journey through the gateway at `localhost:8080`; exactly one `message.created.v1` on Redpanda.
 

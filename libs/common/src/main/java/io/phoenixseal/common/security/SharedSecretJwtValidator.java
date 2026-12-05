@@ -12,12 +12,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * Validates HS256 dev JWTs signed with {@code PHOENIXSEAL_DEV_JWT_SECRET}. Claims {@code sub},
- * {@code dev}, {@code exp}, {@code iss=phoenixseal-dev} are required (ADR-0002 &#167;1, AD-8).
- * Fails closed when the secret is not configured.
+ * Validates HS256 JWTs signed with the configured shared secret. Claims {@code sub}, {@code dev},
+ * {@code exp}, {@code iss=phoenixseal-dev} are required (ADR-0002 &#167;1, AD-8). Fails closed when
+ * the secret is not configured.
  */
 @Component
-public class DevJwtValidator {
+public class SharedSecretJwtValidator {
 
   private static final String ISSUER = "phoenixseal-dev";
   private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -29,7 +29,7 @@ public class DevJwtValidator {
    * Builds the HMAC verifier from the configured secret, or a fail-closed instance when the secret
    * is absent.
    */
-  public DevJwtValidator(@Value("${phoenixseal.dev.jwt.secret:}") String secret) {
+  public SharedSecretJwtValidator(@Value("${phoenixseal.dev.jwt.secret:}") String secret) {
     boolean ok = secret != null && !secret.isBlank();
     this.configured = ok;
     if (ok) {
@@ -37,7 +37,7 @@ public class DevJwtValidator {
         this.mac = Mac.getInstance("HmacSHA256");
         this.mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
       } catch (Exception e) {
-        throw new IllegalStateException("Cannot initialize dev JWT validator", e);
+        throw new IllegalStateException("Cannot initialize shared-secret JWT validator", e);
       }
     } else {
       this.mac = null;
@@ -45,42 +45,42 @@ public class DevJwtValidator {
   }
 
   /** Verifies the token's signature, issuer, expiry, and identity claims. */
-  public DevJwtClaims validate(String token) throws DevJwtException {
+  public SharedSecretJwtClaims validate(String token) throws SharedSecretJwtException {
     if (!configured) {
-      throw new DevJwtException(401, "dev JWT secret is not configured");
+      throw new SharedSecretJwtException(401, "shared secret is not configured");
     }
     if (token == null || token.isBlank()) {
-      throw new DevJwtException(401, "missing token");
+      throw new SharedSecretJwtException(401, "missing token");
     }
     String[] parts = token.split("\\.");
     if (parts.length != 3) {
-      throw new DevJwtException(401, "malformed token");
+      throw new SharedSecretJwtException(401, "malformed token");
     }
     try {
       byte[] signingInput = (parts[0] + "." + parts[1]).getBytes(StandardCharsets.UTF_8);
       byte[] signature = base64UrlDecode(parts[2]);
       if (!MessageDigest.isEqual(mac.doFinal(signingInput), signature)) {
-        throw new DevJwtException(401, "invalid signature");
+        throw new SharedSecretJwtException(401, "invalid signature");
       }
       @SuppressWarnings("unchecked")
       Map<String, Object> claims = MAPPER.readValue(base64UrlDecode(parts[1]), Map.class);
       if (!ISSUER.equals(String.valueOf(claims.getOrDefault("iss", "")))) {
-        throw new DevJwtException(401, "wrong issuer");
+        throw new SharedSecretJwtException(401, "wrong issuer");
       }
       Object exp = claims.get("exp");
       if (exp == null || new Date().getTime() >= ((Number) exp).longValue() * 1000L) {
-        throw new DevJwtException(401, "token expired");
+        throw new SharedSecretJwtException(401, "token expired");
       }
       String sub = String.valueOf(claims.getOrDefault("sub", ""));
       String device = String.valueOf(claims.getOrDefault("dev", ""));
       if (sub.isBlank() || device.isBlank()) {
-        throw new DevJwtException(401, "missing claims");
+        throw new SharedSecretJwtException(401, "missing claims");
       }
-      return new DevJwtClaims(sub, device);
-    } catch (DevJwtException e) {
+      return new SharedSecretJwtClaims(sub, device);
+    } catch (SharedSecretJwtException e) {
       throw e;
     } catch (Exception e) {
-      throw new DevJwtException(401, "malformed token");
+      throw new SharedSecretJwtException(401, "malformed token");
     }
   }
 
