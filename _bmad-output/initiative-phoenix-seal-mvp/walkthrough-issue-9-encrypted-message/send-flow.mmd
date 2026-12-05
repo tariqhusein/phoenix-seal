@@ -1,0 +1,79 @@
+```mermaid
+sequenceDiagram
+    autonumber
+    participant D1 as [NEW] Device A1 (sender)
+    participant D2 as [NEW] Device B1 (recipient)
+    participant GW as [NEW] Gateway :8080
+    participant KS as [NEW] Key Service :8081
+    participant KDB as [(key_db)]
+    participant MS as [NEW] Message Service :8084
+    participant MDB as [(message_db)]
+    participant RP as [NEW] Redpanda broker
+
+    %% KEY BUNDLE PUBLICATION (ADR-0002 §2.8)
+    D1->>GW: PUT /api/v1/users/U/devices/D/keys + dev JWT
+    GW->>GW: validate JWT (sub, dev, exp, iss=phoenixseal-dev); sub==userId?
+    alt sub != userId
+        GW-->>D1: 403 forbidden
+    else valid
+        GW->>KS: forward PUT /keys + X-Correlation-ID
+        KS->>KS: validate body; XEdDSA verify signed prekey (Bouncy Castle)
+        KS->>KDB: INSERT device_keys, signed_prekeys, one_time_prekeys (CHECK constraints)
+        KDB-->>KS: 204 stored (public material only)
+        KS-->>GW: 204
+        GW-->>D1: 204 No Content
+    end
+
+    %% SEND (ADR-0002 §2, §3, §4 — one transaction)
+    D1->>GW: POST /api/v1/messages + envelopes[] + dev JWT
+    GW->>GW: validate JWT; assign/adopt X-Correlation-ID; echo on response
+    GW->>MS: forward POST /messages + X-Correlation-ID
+    MS->>MS: validate body; caps; contentType=CIPHERTEXT
+    MS->>MDB: membership lookup in conversation_member_ref
+    alt unknown conversation
+        MDB-->>MS: 404 not-found
+    else not a member
+        MDB-->>MS: 403 forbidden
+    else member
+        MS->>MDB: BEGIN
+        MS->>MDB: UPDATE conversation_sequences RETURNING last_seq  (seq allocated)
+        MS->>MDB: INSERT messages (envelopes, request_hash)
+        alt unique (sender_device_id, client_message_id) violated
+            MS->>MDB: ROLLBACK (returns seq, no gap)
+            MS->>MDB: SELECT existing row by (sender_device_id, client_message_id)
+            alt request_hash equal
+                MS-->>GW: 200 original messageId + seq (replay)
+            else different body
+                MS-->>GW: 409 idempotency-conflict; nothing written
+            end
+        else inserted
+            MS->>MDB: INSERT outbox (message.created.v1, correlationId in headers)
+            MS->>MDB: COMMIT
+            MS-->>GW: 201 messageId + seq
+        end
+    end
+    GW-->>D1: 201 / 200 / 409 (X-Correlation-ID echoed)
+
+    %% HISTORY (ADR-0002 §5 — keyset paging, caller-device envelope only)
+    D2->>GW: GET /api/v1/conversations/C/messages?afterSeq=0&limit=50 + dev JWT
+    GW->>MS: forward GET /conversations/C/messages
+    MS->>MDB: keyset page ascending by seq (beforeSeq / afterSeq / neither)
+    MDB-->>MS: page + hasMore + nextBeforeSeq/nextAfterSeq
+    MS-->>GW: 200 page; envelope is caller device's entry only (null for sender)
+    GW-->>D2: 200 page (each device sees only its own envelope)
+
+    %% LONG-POLL (ADR-0002 §5 — holds up to wait seconds, echoes cursor)
+    D2->>GW: GET .../messages?afterSeq=head&wait=30
+    GW->>MS: forward GET
+    MS->>MDB: re-query at most once per second, no open transaction
+    alt new message committed before wait expires
+        MS-->>GW: 200 ascending page with updated nextAfterSeq
+    else wait expires
+        MS-->>GW: 200 messages:[]; nextAfterSeq echoes request afterSeq
+    end
+    GW-->>D2: 200 (cursor never lost)
+
+    %% BROKER (outbox row written by #9; relay/topic is #10)
+    MS->>RP: [not in #9] outbox relay publishes message.created.v1 (key=conversationId)
+    RP-->>MS: [not in #9] acks
+```
