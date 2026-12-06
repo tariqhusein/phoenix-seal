@@ -1,5 +1,6 @@
 package io.phoenixseal.contracts.message;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -9,6 +10,7 @@ import lombok.Data;
 
 /** POST /api/v1/messages request. Wire shape per ADR-0002 &#167;2.1. */
 @Data
+@JsonIgnoreProperties(ignoreUnknown = false)
 @JsonPropertyOrder({"conversationId", "clientMessageId", "contentType", "envelopes"})
 public class SendMessageRequest {
 

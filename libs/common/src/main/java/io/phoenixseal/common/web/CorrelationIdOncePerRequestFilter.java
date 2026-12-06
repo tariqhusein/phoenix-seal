@@ -35,8 +35,11 @@ public class CorrelationIdOncePerRequestFilter extends OncePerRequestFilter {
     CorrelationIdHolder.set(correlationId);
     // Echo the correlation ID on the response before downstream processing so it is
     // present even when an error handler commits the response before this filter's
-    // finally block runs (ADR-0002 §7).
-    response.setHeader(HEADER, correlationId);
+    // finally block runs (ADR-0002 §7). Guard against an already-committed response
+    // which would throw IllegalStateException and mask the original chain exception.
+    if (!response.isCommitted()) {
+      response.setHeader(HEADER, correlationId);
+    }
     try {
       chain.doFilter(request, response);
     } catch (Exception e) {

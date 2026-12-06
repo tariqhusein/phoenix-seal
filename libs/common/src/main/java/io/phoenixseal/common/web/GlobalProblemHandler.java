@@ -18,6 +18,7 @@ import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.NoHandlerFoundException;
 
 /**
@@ -122,6 +123,21 @@ public class GlobalProblemHandler {
   @ExceptionHandler(NoHandlerFoundException.class)
   public ResponseEntity<Problem> handle(NoHandlerFoundException ex, HttpServletRequest request) {
     return status(404, "not-found", "Unknown route", request.getRequestURI(), List.of());
+  }
+
+  /** Maps a type-mismatched request parameter (e.g. bigint cursor vs int) to 400. */
+  @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+  public ResponseEntity<Problem> handle(
+      MethodArgumentTypeMismatchException ex, HttpServletRequest request) {
+    return status(
+        400,
+        "validation-failed",
+        "Invalid request parameter value",
+        request.getRequestURI(),
+        List.of(field(
+            ex.getName() != null ? ex.getName() : "/",
+            "invalid-format",
+            "Parameter value is not acceptable")));
   }
 
   /** Maps a database failure to 503 without leaking its cause. */

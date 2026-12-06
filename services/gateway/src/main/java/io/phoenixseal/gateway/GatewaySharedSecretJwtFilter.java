@@ -76,7 +76,9 @@ public class GatewaySharedSecretJwtFilter implements WebFilter {
           .writeWith(Mono.just(exchange.getResponse().bufferFactory().wrap(body)))
           .then();
     } catch (Exception e) {
-      return Mono.error(e);
+      // Status and headers are already set; keep the 401 even if the body cannot be
+      // serialized so a Jackson failure never masks the auth outcome.
+      return Mono.empty();
     }
   }
 }

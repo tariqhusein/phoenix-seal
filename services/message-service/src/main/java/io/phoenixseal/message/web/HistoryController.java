@@ -28,8 +28,8 @@ public class HistoryController {
   @GetMapping("/api/v1/conversations/{conversationId}/messages")
   public MessagePage history(
       @PathVariable UUID conversationId,
-      @RequestParam(required = false) Integer beforeSeq,
-      @RequestParam(required = false) Integer afterSeq,
+      @RequestParam(required = false) Long beforeSeq,
+      @RequestParam(required = false) Long afterSeq,
       @RequestParam(required = false) Integer wait,
       @RequestParam(defaultValue = "50") Integer limit,
       HttpServletRequest httpRequest) {
@@ -40,10 +40,10 @@ public class HistoryController {
     }
 
     List<ProblemField> errors = new ArrayList<>();
-    if (beforeSeq != null && beforeSeq < 1) {
+    if (beforeSeq != null && beforeSeq < 1L) {
       errors.add(field("?beforeSeq", "invalid-format", "must be at least 1"));
     }
-    if (afterSeq != null && afterSeq < 0) {
+    if (afterSeq != null && afterSeq < 0L) {
       errors.add(field("?afterSeq", "invalid-format", "must be at least 0"));
     }
     if (beforeSeq != null && afterSeq != null) {

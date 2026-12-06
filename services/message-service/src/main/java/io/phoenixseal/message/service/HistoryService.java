@@ -11,6 +11,8 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
@@ -19,6 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
 /** Reads keyset-paged history and performs the optional long-poll wait. */
 @Service
 public class HistoryService {
+
+  private static final Logger LOG = LoggerFactory.getLogger(HistoryService.class);
 
   private static final TypeReference<List<EnvelopeView>> ENVELOPES_TYPE = new TypeReference<>() {};
 
@@ -48,8 +52,8 @@ public class HistoryService {
       UUID conversationId,
       UUID senderUserId,
       UUID senderDeviceId,
-      Integer beforeSeq,
-      Integer afterSeq,
+      Long beforeSeq,
+      Long afterSeq,
       Integer wait,
       Integer limit) {
     if (!conversations.existsById(conversationId)) {
@@ -68,7 +72,8 @@ public class HistoryService {
       page = queryMessages(conversationId, null, beforeSeq, fetchSize, true);
       hasMore = page.size() > limit;
       if (hasMore) {
-        page = page.subList(0, limit);
+        // Rows are ascending (oldest-to-newest below cursor); keep the newest `limit`.
+        page = page.subList(Math.max(0, page.size() - limit), page.size());
       }
     } else if (afterSeq != null) {
       if (wait != null && wait > 0) {
@@ -94,7 +99,8 @@ public class HistoryService {
       page = queryNewest(conversationId, fetchSize);
       hasMore = page.size() > limit;
       if (hasMore) {
-        page = page.subList(0, limit);
+        // Rows are ascending (oldest-to-newest among newest fetchSize); keep newest limit.
+        page = page.subList(Math.max(0, page.size() - limit), page.size());
       }
     }
 
@@ -118,15 +124,15 @@ public class HistoryService {
   }
 
   private List<MessageRow> queryMessages(
-      UUID conversationId, Integer afterSeq, Integer beforeSeq, int limit, boolean descending) {
+      UUID conversationId, Long afterSeq, Long beforeSeq, int limit, boolean descending) {
     String sql =
         """
         SELECT m.message_id, m.seq, m.sender_user_id, m.sender_device_id, m.client_message_id,
                m.content_type, m.created_at, m.envelopes::text AS envelopes_json
           FROM messages m
          WHERE m.conversation_id = ?
-           AND (?::integer IS NULL OR m.seq > ?::integer)
-           AND (?::integer IS NULL OR m.seq < ?::integer)
+           AND (?::bigint IS NULL OR m.seq > ?::bigint)
+           AND (?::bigint IS NULL OR m.seq < ?::bigint)
          ORDER BY m.seq %s
          LIMIT ?\
         """
@@ -178,6 +184,7 @@ public class HistoryService {
           }
         }
       } catch (Exception e) {
+        LOG.debug("Malformed envelope JSON for message {}", row.messageId(), e);
         // keep envelope null rather than failing a page on a malformed envelope
       }
     }

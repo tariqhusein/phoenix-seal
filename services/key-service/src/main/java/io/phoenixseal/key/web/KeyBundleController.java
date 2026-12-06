@@ -6,8 +6,6 @@ import io.phoenixseal.contracts.key.KeyBundleResponse;
 import io.phoenixseal.key.service.KeyBundleService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.UUID;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -18,8 +16,6 @@ import org.springframework.web.bind.annotation.RestController;
 /** HTTP surface of the key service (ADR-0002 &#167;2.8, &#167;2.9). */
 @RestController
 public class KeyBundleController {
-
-  private static final Logger LOG = LoggerFactory.getLogger(KeyBundleController.class);
 
   private final KeyBundleService service;
 
@@ -35,7 +31,6 @@ public class KeyBundleController {
       @PathVariable UUID deviceId,
       @RequestBody KeyBundlePublishRequest request,
       HttpServletRequest httpRequest) {
-    LOG.warn("CONTROLLER REACHED: userId={} deviceId={}", userId, deviceId);
     UUID sub = claimedUserId(httpRequest);
     if (sub == null || !sub.equals(userId)) {
       throw new RequestRejectedException(
@@ -49,12 +44,6 @@ public class KeyBundleController {
   @GetMapping("/api/v1/users/{userId}/keys")
   public KeyBundleResponse fetch(@PathVariable UUID userId) {
     return service.fetch(userId);
-  }
-
-  /** Diagnostic probe endpoint used to confirm routing. */
-  @GetMapping("/api/v1/testprobe")
-  public String probe() {
-    return "probe-ok";
   }
 
   private static UUID claimedUserId(HttpServletRequest request) {

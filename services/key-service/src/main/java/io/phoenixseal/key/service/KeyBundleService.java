@@ -101,7 +101,10 @@ public class KeyBundleService {
             deviceId);
     if (unused != null && unused > 200) {
       throw new RequestRejectedException(
-          400, "validation-failed", "too many unused one-time prekeys for device", null);
+          400,
+          "validation-failed",
+          "too many unused one-time prekeys for device",
+          List.of(field("/oneTimePreKeys", "too-many", "at most 200 unused per device")));
     }
   }
 

@@ -1,5 +1,6 @@
 package io.phoenixseal.contracts.key;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import lombok.Data;
 
@@ -8,6 +9,7 @@ import lombok.Data;
  * material only.
  */
 @Data
+@JsonIgnoreProperties(ignoreUnknown = false)
 @JsonPropertyOrder({
   "registrationId",
   "identityKey",

@@ -101,6 +101,7 @@ public class SharedSecretJwtAuthenticationFilter extends OncePerRequestFilter {
     try {
       response.getWriter().write(mapper.writeValueAsString(problem));
     } catch (IOException e) {
+      LOG.debug("Unable to serialize 401 problem body for {}", currentPath(request), e);
       // Status and headers are already set; keep the 401 even if the body cannot be
       // serialized so a Jackson failure never masks the auth outcome.
     }

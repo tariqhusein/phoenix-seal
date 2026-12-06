@@ -310,6 +310,10 @@ public class SendService {
       errors.add(field("/conversationId", "required", "required"));
     }
 
+    if (request.getContentType() == null) {
+      errors.add(field("/contentType", "required", "required"));
+    }
+
     String clientMessageId = request.getClientMessageId();
     if (clientMessageId == null || !clientMessageId.matches("^[A-Za-z0-9._:-]{1,128}$")) {
       errors.add(

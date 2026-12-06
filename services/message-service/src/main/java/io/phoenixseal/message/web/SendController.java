@@ -20,6 +20,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class SendController {
 
+  private static final int MAX_BODY_BYTES = 4_194_304;
+
   private final SendService sendService;
 
   /** Wires the controller to the send service. */
@@ -33,6 +35,11 @@ public class SendController {
       @RequestBody SendMessageRequest request,
       @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
       HttpServletRequest httpRequest) {
+    long contentLength = httpRequest.getContentLengthLong();
+    if (contentLength > 0 && contentLength > MAX_BODY_BYTES) {
+      throw new RequestRejectedException(
+          413, "payload-too-large", "body exceeds 4194304 bytes", null);
+    }
     UUID sub = claimedId(httpRequest, "phoenixseal.sub");
     UUID deviceId = claimedId(httpRequest, "phoenixseal.device");
     if (sub == null || deviceId == null) {

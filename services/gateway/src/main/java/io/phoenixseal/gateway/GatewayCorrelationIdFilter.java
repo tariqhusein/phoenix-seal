@@ -25,9 +25,6 @@ public class GatewayCorrelationIdFilter implements WebFilter {
     String headerValue = exchange.getRequest().getHeaders().getFirst(HEADER);
     final String correlationId =
         CorrelationIdHolder.isValid(headerValue) ? headerValue : CorrelationIdHolder.generate();
-    exchange
-        .getAttributes()
-        .put("phoenixseal.originalPath", exchange.getRequest().getPath().value());
     CorrelationIdHolder.set(correlationId);
     ServerWebExchange mutated =
         exchange

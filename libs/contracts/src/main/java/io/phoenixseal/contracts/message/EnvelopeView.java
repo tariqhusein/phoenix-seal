@@ -1,7 +1,7 @@
 package io.phoenixseal.contracts.message;
 
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
-import com.fasterxml.jackson.databind.JsonNode;
+import java.util.Map;
 import java.util.UUID;
 import lombok.Data;
 
@@ -17,5 +17,5 @@ public class EnvelopeView {
 
   private String ciphertext;
 
-  private JsonNode keyMetadata;
+  private Map<String, Object> keyMetadata;
 }
