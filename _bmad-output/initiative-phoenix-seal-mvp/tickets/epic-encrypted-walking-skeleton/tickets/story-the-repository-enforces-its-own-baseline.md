@@ -9,7 +9,7 @@ after: []
 refined: true
 hitl: true
 risk: low
-tracker_status: backlog
+tracker_status: done
 ---
 
 # The repository enforces its own baseline
