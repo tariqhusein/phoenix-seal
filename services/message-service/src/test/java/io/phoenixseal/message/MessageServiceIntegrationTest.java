@@ -86,7 +86,7 @@ class MessageServiceIntegrationTest {
   private static final String POSTGRES_PASSWORD = "phoenixseal";
   private static final String CONTAINER_NAME = "message-integration-postgres";
 
-  private static final String REDPANDA_IMAGE = "docker.redpanda.com/redpandadata/redpanda:v24.3.7";
+  private static final String REDPANDA_IMAGE = "docker.io/redpandadata/redpanda:v24.3.7";
   private static final String REDPANDA_CONTAINER_NAME = "message-integration-redpanda";
 
   private static String jdbcUrl;
