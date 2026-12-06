@@ -17,13 +17,17 @@
         <maven.compiler.release>${java.version}</maven.compiler.release>
         <maven.compiler.parameters>true</maven.compiler.parameters>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+
         <spring-boot.version>4.2.0</spring-boot.version>
         <spring-cloud.version>2026.0.0</spring-cloud.version>
         <lombok.version>1.18.36</lombok.version>
+
         <checkstyle.version>14.5.0</checkstyle.version>
         <maven-checkstyle-plugin.version>3.6.0</maven-checkstyle-plugin.version>
+
         <jacoco.version>0.8.12</jacoco.version>
-        <sonar.version>5.0.0.4389</sonar.version>
+        <sonar.version>5.9.0.7382</sonar.version>
+
         <surefire.excludedGroups>e2e</surefire.excludedGroups>
     </properties>
 
@@ -49,6 +53,7 @@
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
+
             <dependency>
                 <groupId>org.springframework.cloud</groupId>
                 <artifactId>spring-cloud-dependencies</artifactId>
@@ -56,11 +61,13 @@
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
+
             <dependency>
                 <groupId>org.bouncycastle</groupId>
                 <artifactId>bcprov-jdk18on</artifactId>
                 <version>1.87</version>
             </dependency>
+
             <dependency>
                 <groupId>org.projectlombok</groupId>
                 <artifactId>lombok</artifactId>
@@ -78,6 +85,7 @@
                     <artifactId>spring-boot-maven-plugin</artifactId>
                     <version>${spring-boot.version}</version>
                 </plugin>
+
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-compiler-plugin</artifactId>
@@ -86,11 +94,13 @@
                         <release>${java.version}</release>
                     </configuration>
                 </plugin>
+
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
                     <version>3.5.3</version>
                 </plugin>
+
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-checkstyle-plugin</artifactId>
@@ -119,19 +129,21 @@
                         </dependency>
                     </dependencies>
                 </plugin>
+
+                <!-- JaCoCo: coverage instrumentation and per-module reports -->
                 <plugin>
                     <groupId>org.jacoco</groupId>
                     <artifactId>jacoco-maven-plugin</artifactId>
                     <version>${jacoco.version}</version>
                     <executions>
                         <execution>
-                            <id>default-prepare-agent</id>
+                            <id>prepare-agent</id>
                             <goals>
                                 <goal>prepare-agent</goal>
                             </goals>
                         </execution>
                         <execution>
-                            <id>default-report</id>
+                            <id>report</id>
                             <phase>verify</phase>
                             <goals>
                                 <goal>report</goal>
@@ -139,6 +151,8 @@
                         </execution>
                     </executions>
                 </plugin>
+
+                <!-- SonarCloud Maven scanner -->
                 <plugin>
                     <groupId>org.sonarsource.scanner.maven</groupId>
                     <artifactId>sonar-maven-plugin</artifactId>
@@ -146,28 +160,33 @@
                 </plugin>
             </plugins>
         </pluginManagement>
+
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-checkstyle-plugin</artifactId>
             </plugin>
+
+            <!-- Activated in the root and inherited by the child modules -->
             <plugin>
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
-                <inherited>false</inherited>
                 <executions>
+                    <!-- Generate the combined report in the root project -->
                     <execution>
                         <id>report-aggregate</id>
                         <phase>verify</phase>
                         <goals>
                             <goal>report-aggregate</goal>
                         </goals>
+                        <inherited>false</inherited>
                         <configuration>
                             <outputDirectory>${project.build.directory}/site/jacoco-aggregate</outputDirectory>
                         </configuration>
                     </execution>
                 </executions>
             </plugin>
+
             <plugin>
                 <groupId>org.sonarsource.scanner.maven</groupId>
                 <artifactId>sonar-maven-plugin</artifactId>
@@ -178,19 +197,19 @@
     <profiles>
         <profile>
             <id>sonar</id>
-            <activation>
-                <property>
-                    <name>sonar.login</name>
-                </property>
-            </activation>
             <properties>
                 <sonar.projectKey>tariqhusein_phoenix-seal</sonar.projectKey>
                 <sonar.organization>tariqhusein</sonar.organization>
                 <sonar.host.url>https://sonarcloud.io</sonar.host.url>
-                <sonar.java.coveragePlugin>jacoco</sonar.java.coveragePlugin>
-                <sonar.coverage.jacoco.xmlReportPaths>${project.build.directory}/site/jacoco-aggregate/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
-                <sonar.exclusions>**/target/**,**/generated-sources/**,**/*.xml</sonar.exclusions>
-                <sonar.test.exclusions>**/*Test.java,**/*IT.java</sonar.test.exclusions>
+
+                <!-- Aggregated JaCoCo XML report -->
+                <sonar.coverage.jacoco.xmlReportPaths>
+                    ${project.build.directory}/site/jacoco-aggregate/jacoco.xml
+                </sonar.coverage.jacoco.xmlReportPaths>
+
+                <sonar.exclusions>
+                    **/target/**,**/generated-sources/**,**/*.xml
+                </sonar.exclusions>
             </properties>
         </profile>
     </profiles>
