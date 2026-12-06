@@ -2,6 +2,7 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>io.phoenixseal</groupId>
@@ -80,6 +81,7 @@
     <build>
         <pluginManagement>
             <plugins>
+
                 <plugin>
                     <groupId>org.springframework.boot</groupId>
                     <artifactId>spring-boot-maven-plugin</artifactId>
@@ -130,7 +132,7 @@
                     </dependencies>
                 </plugin>
 
-                <!-- JaCoCo: coverage instrumentation and per-module reports -->
+                <!-- JaCoCo: instrument tests and generate individual module reports -->
                 <plugin>
                     <groupId>org.jacoco</groupId>
                     <artifactId>jacoco-maven-plugin</artifactId>
@@ -142,6 +144,7 @@
                                 <goal>prepare-agent</goal>
                             </goals>
                         </execution>
+
                         <execution>
                             <id>report</id>
                             <phase>verify</phase>
@@ -158,54 +161,39 @@
                     <artifactId>sonar-maven-plugin</artifactId>
                     <version>${sonar.version}</version>
                 </plugin>
+
             </plugins>
         </pluginManagement>
 
         <plugins>
+
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-checkstyle-plugin</artifactId>
             </plugin>
 
-            <!-- Activated in the root and inherited by the child modules -->
+            <!-- Activate JaCoCo in the root and inherit it in child modules -->
             <plugin>
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
-                <executions>
-                    <!-- Generate the combined report in the root project -->
-                    <execution>
-                        <id>report-aggregate</id>
-                        <phase>verify</phase>
-                        <goals>
-                            <goal>report-aggregate</goal>
-                        </goals>
-                        <inherited>false</inherited>
-                        <configuration>
-                            <outputDirectory>${project.build.directory}/site/jacoco-aggregate</outputDirectory>
-                        </configuration>
-                    </execution>
-                </executions>
             </plugin>
 
             <plugin>
                 <groupId>org.sonarsource.scanner.maven</groupId>
                 <artifactId>sonar-maven-plugin</artifactId>
             </plugin>
+
         </plugins>
     </build>
 
     <profiles>
         <profile>
             <id>sonar</id>
+
             <properties>
                 <sonar.projectKey>tariqhusein_phoenix-seal</sonar.projectKey>
                 <sonar.organization>tariqhusein</sonar.organization>
                 <sonar.host.url>https://sonarcloud.io</sonar.host.url>
-
-                <!-- Aggregated JaCoCo XML report -->
-                <sonar.coverage.jacoco.xmlReportPaths>
-                    ${project.build.directory}/site/jacoco-aggregate/jacoco.xml
-                </sonar.coverage.jacoco.xmlReportPaths>
 
                 <sonar.exclusions>
                     **/target/**,**/generated-sources/**,**/*.xml
@@ -213,4 +201,5 @@
             </properties>
         </profile>
     </profiles>
+
 </project>
