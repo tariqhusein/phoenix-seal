@@ -25,7 +25,7 @@ CREATE TABLE messages (
     client_message_id text NOT NULL,
     content_type text NOT NULL CHECK (content_type = 'CIPHERTEXT'),
     envelopes jsonb NOT NULL CHECK (jsonb_array_length(envelopes) BETWEEN 1 AND 100),
-    request_hash char(64) NOT NULL,
+    request_hash varchar(64) NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (conversation_id, seq),
     UNIQUE (sender_device_id, client_message_id)

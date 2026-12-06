@@ -133,14 +133,16 @@ public class HistoryService {
          WHERE m.conversation_id = ?
            AND (?::bigint IS NULL OR m.seq > ?::bigint)
            AND (?::bigint IS NULL OR m.seq < ?::bigint)
-         ORDER BY m.seq %s
+         ORDER BY CASE WHEN ? THEN m.seq END DESC NULLS LAST,
+                  CASE WHEN ? THEN m.seq END ASC NULLS LAST
          LIMIT ?\
         """
-            .formatted(descending ? "DESC" : "ASC");
+            .formatted();
     List<MessageRow> rows =
         jdbc.query(
             sql,
-            new Object[] {conversationId, afterSeq, afterSeq, beforeSeq, beforeSeq, limit},
+            new Object[] {conversationId, afterSeq, afterSeq, beforeSeq, beforeSeq,
+                descending, descending, limit},
             MESSAGE_ROW_MAPPER);
     if (descending) {
       java.util.Collections.reverse(rows);
