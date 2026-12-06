@@ -47,3 +47,15 @@ after = [1]
 hitl = false
 risk = "medium"
 refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Investigate Testcontainers for relay integration tests"
+description = "Previous attempts to use Testcontainers produced no result; relay tests currently use the Podman CLI pattern (podman run postgres:16-alpine via @DynamicPropertySource). Revisit Testcontainers when Podman/Testcontainers support on Windows stabilizes."
+verify = "Testcontainers BOM added to root pom.xml; MessageServiceIntegrationTest migrated from Podman CLI to Testcontainers @Container Postgres; relay integration tests pass under Testcontainers; decision documented (keep Podman CLI or switch to Testcontainers)."
+covers = []
+after = []
+hitl = false
+risk = "low"
+refine = true

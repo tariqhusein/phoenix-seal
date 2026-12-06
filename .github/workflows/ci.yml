@@ -18,12 +18,33 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # Required for SonarQube analysis
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - name: Build
-        run: ./mvnw -B -ntp -DskipTests package
-      - name: Test
-        run: ./mvnw -B -ntp test
+      - name: Log in to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          printf '%s' "$DOCKERHUB_TOKEN" | podman login docker.io \
+            --username "$DOCKERHUB_USERNAME" \
+            --password-stdin \
+            --authfile "$RUNNER_TEMP/podman-auth.json"
+      - name: Build and generate JaCoCo reports
+        env:
+          REGISTRY_AUTH_FILE: ${{ runner.temp }}/podman-auth.json
+        run: ./mvnw -B -ntp clean verify
+
+      - name: Verify JaCoCo reports
+        run: |
+          echo "Generated JaCoCo reports:"
+          find . -type f -path "*/target/site/jacoco/jacoco.xml" -print
+
+      - name: SonarCloud Scan
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: ./mvnw -B -ntp sonar:sonar -Psonar
