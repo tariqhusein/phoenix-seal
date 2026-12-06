@@ -41,4 +41,4 @@ jobs:
       - name: SonarQube Scan
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        run: ./mvnw -B -ntp sonar:sonar -Psonar -Dsonar.token=${{ secrets.SONAR_TOKEN }}
+        run: ./mvnw -U -B -ntp sonar:sonar -Psonar
