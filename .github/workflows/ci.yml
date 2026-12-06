@@ -26,46 +26,12 @@ jobs:
           java-version: '21'
           cache: maven
       - name: Log in to Docker Hub
-        uses: docker/login-action@v3
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - name: Verify Docker authentication
         run: |
-          echo "Docker configuration:"
-          if [ -f ~/.docker/config.json ]; then
-            jq '{
-              auths: (.auths | keys),
-              credsStore: .credsStore,
-              credHelpers: .credHelpers
-            }' ~/.docker/config.json
-          else
-            echo "Docker config not found"
-            exit 1
-          fi
-
-          echo "Testing authenticated pull:"
-          docker pull hello-world:latest
-      - name: Docker diagnostics
-        run: |
-          echo "Docker context:"
-          docker context show
-
-          echo "Docker endpoint:"
-          docker info --format '{{.Name}}'
-
-          echo "Docker configuration location:"
-          echo "${DOCKER_CONFIG:-$HOME/.docker}"
-
-          echo "Docker registry authentication:"
-          jq -r '.auths | keys[]' ~/.docker/config.json
-
-          echo "Testcontainers environment:"
-          env | grep -E '^(DOCKER|TESTCONTAINERS)' | sed -E 's/=.*/=<set>/'
-      - name: Pre-pull Testcontainers images
-        run: |
-          docker pull postgres:16
-          docker pull testcontainers/ryuk:0.12.0
+          podman login docker.io \
+               --username "${{ secrets.DOCKERHUB_USERNAME }}" \
+               --password-stdin \
+               --authfile "$RUNNER_TEMP/podman-auth.json" \
+               <<< "${{ secrets.DOCKERHUB_TOKEN }}"
       - name: Verify and generate coverage
         run: ./mvnw -B -ntp verify
       - name: SonarQube Scan
