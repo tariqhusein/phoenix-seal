@@ -62,8 +62,6 @@ jobs:
 
           echo "Testcontainers environment:"
           env | grep -E '^(DOCKER|TESTCONTAINERS)' | sed -E 's/=.*/=<set>/'
-      - name: Build
-        run: ./mvnw -B -ntp -DskipTests package
       - name: Verify and generate coverage
         run: ./mvnw -B -ntp verify
       - name: SonarQube Scan
