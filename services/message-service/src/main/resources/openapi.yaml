@@ -1,0 +1,630 @@
+openapi: 3.0.3
+info:
+  title: PhoenixSeal Message Service API
+  version: 0.1.0
+  description: |
+    Message API of the PhoenixSeal encrypted walking skeleton (ADR-0002).
+
+    `POST /api/v1/messages` accepts one ciphertext envelope per recipient device and is
+    idempotent on `clientMessageId`. `GET /api/v1/conversations/{conversationId}/messages`
+    returns a bounded, ascending-`seq` page and supports long-poll (`wait`) with `afterSeq`.
+
+    Sender identity is never read from a request body: the `sub` and `dev` claims come from
+    the bearer token. Every error response uses `application/problem+json`.
+servers:
+  - url: http://localhost:8084
+    description: Local message service.
+tags:
+  - name: messages
+    description: Sending and reading ciphertext envelopes.
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/messages:
+    post:
+      operationId: sendMessage
+      summary: Send one message to a conversation
+      description: |
+        Accepts one ciphertext envelope per recipient device. Returns `201 Created` on first
+        acceptance and `200 OK` on an idempotent replay of the same canonical body; the body
+        is identical in both cases. A replay returns the original `messageId`, `seq`, and
+        `createdAt` and allocates no new sequence number.
+
+        The request body is limited to 4 MiB, envelopes to 1-100, each decoded `ciphertext`
+        to 1-16,384 bytes, and each serialized `keyMetadata` to 1,024 bytes. Duplicate
+        `recipientDeviceId` values within one request and unknown request fields are rejected
+        with `400 validation-failed`.
+      tags:
+        - messages
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageRequest'
+      responses:
+        "201":
+          description: Message created.
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/XCorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SendMessageResponse'
+        "200":
+          description: Idempotent replay of an identical body; returns the original message.
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/XCorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SendMessageResponse'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "405":
+          $ref: '#/components/responses/MethodNotAllowed'
+        "409":
+          $ref: '#/components/responses/IdempotencyConflict'
+        "413":
+          $ref: '#/components/responses/PayloadTooLarge'
+        "415":
+          $ref: '#/components/responses/UnsupportedMediaType'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/conversations/{conversationId}/messages:
+    get:
+      operationId: listMessages
+      summary: Read a page of conversation history
+      description: |
+        Returns messages in ascending `seq` order regardless of the cursor direction. With
+        neither `beforeSeq` nor `afterSeq`, returns the newest `limit` messages.
+
+        `messages[].envelope` is the caller device's entry only, or `null` when the caller
+        device authored the message or has no entry. `nextBeforeSeq` is the oldest `seq`
+        returned and `nextAfterSeq` the newest; an empty page echoes the request's
+        `afterSeq`, so a long-poll loop keeps its place.
+      tags:
+        - messages
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+        - $ref: '#/components/parameters/CorrelationId'
+        - name: beforeSeq
+          in: query
+          required: false
+          description: |
+            Exclusive upper bound. Returns messages with `seq < beforeSeq`, ending at the
+            newest message below it. Mutually exclusive with `afterSeq`; sending both is
+            `400 validation-failed`.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: afterSeq
+          in: query
+          required: false
+          description: |
+            Exclusive lower bound. Returns messages with `seq > afterSeq` in ascending
+            order; `0` means from the beginning. Mutually exclusive with `beforeSeq`.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+        - name: wait
+          in: query
+          required: false
+          description: |
+            Seconds to hold a long-poll, 0-30, default 0. Valid only together with
+            `afterSeq`; otherwise `400 validation-failed`.
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 30
+            default: 0
+        - name: limit
+          in: query
+          required: false
+          description: Page size, 1-100, default 50.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: A page of messages, possibly empty.
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/XCorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessagePage'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "405":
+          $ref: '#/components/responses/MethodNotAllowed'
+        "413":
+          $ref: '#/components/responses/PayloadTooLarge'
+        "415":
+          $ref: '#/components/responses/UnsupportedMediaType'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Bearer JWT. The `sub` claim is the caller's user id and the `dev` claim is the
+        caller's device id; both are required on every request.
+  parameters:
+    CorrelationId:
+      name: X-Correlation-ID
+      in: header
+      required: false
+      description: |
+        Optional trace key, 16-64 chars from `A-Z a-z 0-9 . _ -`. An absent or invalid value
+        is replaced, never rejected, and the effective value is echoed on the response.
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 64
+        pattern: '^[A-Za-z0-9._-]+$'
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: |
+        When present it must equal `clientMessageId`; a different value is
+        `400 validation-failed`. The idempotency scope is
+        `(senderDeviceId, clientMessageId)`.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+        pattern: '^[A-Za-z0-9._:-]+$'
+    ConversationId:
+      name: conversationId
+      in: path
+      required: true
+      description: Conversation identifier (RFC 9562 canonical UUID string).
+      schema:
+        type: string
+        format: uuid
+  headers:
+    XCorrelationId:
+      description: Correlation identifier echoed on every response.
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 64
+        pattern: '^[A-Za-z0-9._-]+$'
+        example: 4c2b8e0d-5f1a-4b7c-9d3e-6a8b0c2d4e6f
+    WWWAuthenticate:
+      description: Bearer challenge for a missing or invalid token.
+      schema:
+        type: string
+        example: Bearer
+    Allow:
+      description: Verbs supported on the requested path.
+      schema:
+        type: string
+        example: POST
+    RetryAfter:
+      description: Whole seconds before the client may retry.
+      schema:
+        type: integer
+        minimum: 0
+  responses:
+    BadRequest:
+      description: |
+        `400 validation-failed`. The body or a query parameter fails schema, enum, range,
+        well-formedness, or carries an unknown field. The problem body carries a non-empty
+        `errors[]` array.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/XCorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: |
+        `401 unauthorized`. The token is missing, malformed, expired, has the wrong issuer,
+        or has the wrong signature. The token is never echoed.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/XCorrelationId'
+        WWW-Authenticate:
+          $ref: '#/components/headers/WWWAuthenticate'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: |
+        `403 forbidden`. The caller is not a member of the conversation. No membership
+        detail beyond the ids the caller already holds is returned.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/XCorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: |
+        `404 not-found`. The conversation id is unknown to the message store, or the route is
+        unknown. One message serves both so ids cannot be probed.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/XCorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    MethodNotAllowed:
+      description: |
+        `405 method-not-allowed`. The verb is not supported on a known path. The `Allow`
+        header names the supported verbs.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/XCorrelationId'
+        Allow:
+          $ref: '#/components/headers/Allow'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    IdempotencyConflict:
+      description: |
+        `409 idempotency-conflict`. The same `(senderDeviceId, clientMessageId)` was already
+        used with a different canonical body. Nothing is written.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/XCorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    PayloadTooLarge:
+      description: |
+        `413 payload-too-large`. The request body exceeds 4 MiB, or a decoded `ciphertext` is
+        outside 1-16,384 bytes. No `errors[]`; `detail` names the offending field.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/XCorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    UnsupportedMediaType:
+      description: |
+        `415 unsupported-media-type`. The request `Content-Type` is not `application/json`.
+        The request body is not echoed.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/XCorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    RateLimited:
+      description: |
+        `429 rate-limited`. Declared for the stable error catalog; not emitted by the Phase 0
+        skeleton because no limiter exists yet. When active it carries `Retry-After` in whole
+        seconds.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/XCorrelationId'
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InternalError:
+      description: |
+        `500 internal-error`. An unhandled exception occurred. `detail` is a fixed constant;
+        the correlation id is the only diagnostic returned.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/XCorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ServiceUnavailable:
+      description: |
+        `503 service-unavailable`. The database is unreachable or migrations are not applied.
+        Readiness is red at the same time.
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/XCorrelationId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    SendMessageRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - conversationId
+        - clientMessageId
+        - envelopes
+      properties:
+        conversationId:
+          type: string
+          format: uuid
+        clientMessageId:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: '^[A-Za-z0-9._:-]+$'
+          description: |
+            Client-chosen idempotency key, 1-128 chars from `A-Z a-z 0-9 . _ : -`. A UUID is
+            recommended but not required.
+        contentType:
+          type: string
+          enum:
+            - CIPHERTEXT
+          default: CIPHERTEXT
+          description: Only `CIPHERTEXT` is accepted; any other value is `400 validation-failed`.
+        envelopes:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: |
+            One entry per recipient device, including the sender's other devices. Duplicate
+            `recipientDeviceId` values within one request are `400 validation-failed`.
+          items:
+            $ref: '#/components/schemas/Envelope'
+    Envelope:
+      type: object
+      additionalProperties: false
+      required:
+        - recipientDeviceId
+        - ciphertext
+        - keyMetadata
+      properties:
+        recipientDeviceId:
+          type: string
+          format: uuid
+          description: The single device this ciphertext is addressed to.
+        ciphertext:
+          type: string
+          format: byte
+          description: |
+            Standard Base64 (RFC 4648 section 4) with padding. The decoded size must be
+            1-16,384 bytes; a larger decoded value is `413 payload-too-large`. The server
+            stores the string verbatim.
+        keyMetadata:
+          $ref: '#/components/schemas/KeyMetadata'
+    KeyMetadata:
+      type: object
+      additionalProperties: true
+      required:
+        - scheme
+      description: |
+        Opaque JSON object, serialized size at most 1 KiB. The server stores it verbatim and
+        never interprets members other than the required `scheme`. Required, so a retry of
+        the same intent canonicalizes identically.
+      properties:
+        scheme:
+          type: string
+          enum:
+            - signal-v1
+          description: The only member the server validates.
+    SendMessageResponse:
+      type: object
+      required:
+        - messageId
+        - conversationId
+        - seq
+        - clientMessageId
+        - contentType
+        - createdAt
+      properties:
+        messageId:
+          type: string
+          format: uuid
+          description: Server-generated v4 UUID.
+        conversationId:
+          type: string
+          format: uuid
+        seq:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Per-conversation, monotonically increasing sequence number.
+        clientMessageId:
+          type: string
+        contentType:
+          type: string
+          enum:
+            - CIPHERTEXT
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-12-02T10:15:30.123Z"
+    MessagePage:
+      type: object
+      required:
+        - conversationId
+        - messages
+        - hasMore
+        - nextBeforeSeq
+        - nextAfterSeq
+      properties:
+        conversationId:
+          type: string
+          format: uuid
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/MessageView'
+        hasMore:
+          type: boolean
+          description: True when a further page exists in the requested direction.
+        nextBeforeSeq:
+          type: integer
+          format: int64
+          nullable: true
+          description: |
+            `seq` of the oldest message returned, for the next older page; `null` when the
+            page is empty.
+        nextAfterSeq:
+          type: integer
+          format: int64
+          nullable: true
+          description: |
+            `seq` of the newest message returned, for the next newer page or long-poll. On an
+            empty page it echoes the request's `afterSeq`; `null` only when the request
+            carried no cursor.
+    MessageView:
+      type: object
+      required:
+        - messageId
+        - seq
+        - senderUserId
+        - senderDeviceId
+        - clientMessageId
+        - contentType
+        - createdAt
+        - envelope
+      properties:
+        messageId:
+          type: string
+          format: uuid
+        seq:
+          type: integer
+          format: int64
+          minimum: 1
+        senderUserId:
+          type: string
+          format: uuid
+        senderDeviceId:
+          type: string
+          format: uuid
+        clientMessageId:
+          type: string
+        contentType:
+          type: string
+          enum:
+            - CIPHERTEXT
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-12-02T10:15:30.123Z"
+        envelope:
+          $ref: '#/components/schemas/EnvelopeView'
+    EnvelopeView:
+      type: object
+      nullable: true
+      description: |
+        The entry addressed to the caller's device, or `null` when that device has none (it
+        authored the message, or the message predates the device). Another device's envelope
+        is never returned.
+      properties:
+        recipientDeviceId:
+          type: string
+          format: uuid
+        ciphertext:
+          type: string
+          format: byte
+        keyMetadata:
+          type: object
+          additionalProperties: true
+          description: Opaque key metadata stored with the envelope.
+    Problem:
+      type: object
+      description: |
+        RFC 7807 problem body (ADR-0002 section 6). `errors` is present only for
+        `validation-failed`.
+      required:
+        - type
+        - title
+        - status
+        - detail
+        - instance
+        - code
+        - correlationId
+      properties:
+        type:
+          type: string
+          description: '`urn:phoenixseal:problem:<code>`; never `about:blank`.'
+          example: urn:phoenixseal:problem:validation-failed
+        title:
+          type: string
+          description: One short, stable sentence per code, safe to show a user.
+        status:
+          type: integer
+          description: Duplicates the HTTP status.
+        detail:
+          type: string
+          description: Human-readable, request-specific text authored from constants.
+        instance:
+          type: string
+          description: The request path, without the query string.
+        code:
+          type: string
+          description: Stable machine code; clients branch on this value.
+          example: validation-failed
+        correlationId:
+          type: string
+          description: Same value as the `X-Correlation-ID` response header.
+        errors:
+          type: array
+          description: Present only for `validation-failed`, and non-empty.
+          items:
+            $ref: '#/components/schemas/ProblemField'
+    ProblemField:
+      type: object
+      required:
+        - pointer
+        - code
+        - detail
+      properties:
+        pointer:
+          type: string
+          description: |
+            RFC 6901 JSON Pointer into the request body, or a query parameter name prefixed
+            with `?` (for example `?wait`).
+        code:
+          type: string
+          enum:
+            - required
+            - too-large
+            - invalid-format
+            - unknown-field
+            - not-allowed
+        detail:
+          type: string
+          description: Human-readable, request-specific text authored from constants.

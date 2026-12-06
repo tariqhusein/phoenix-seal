@@ -7,7 +7,7 @@ Local dependencies for PhoenixSeal development.
 | Service | Default URL/Port | Notes |
 |---|---:|---|
 | Postgres | `localhost:5432` | Creates `phoenixseal`, `keycloak`, and per-service DBs |
-| Redis | `localhost:6379` | Presence/cache/idempotency support |
+| Redis | `localhost:6379` | Presence/cache support |
 | Redpanda (Kafka API) | `localhost:9092` | Kafka-compatible event broker |
 | Redpanda Admin | `localhost:9644` | Admin/health endpoint |
 | Redpanda Console | `http://localhost:8089` | Topic/message UI |

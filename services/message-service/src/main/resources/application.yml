@@ -1,6 +1,22 @@
 spring:
   application:
     name: message-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/message_db
+    username: ${POSTGRES_USER:phoenixseal}
+    password: ${POSTGRES_PASSWORD:phoenixseal}
+    driver-class-name: org.postgresql.Driver
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jpa:
+    hibernate:
+      ddl-auto: none
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+  kafka:
+    bootstrap-servers: localhost:9092
 server:
   port: 8084
 management:
@@ -8,3 +24,19 @@ management:
     web:
       exposure:
         include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState, db
+phoenixseal:
+  dev:
+    jwt:
+      secret: ${PHOENIXSEAL_DEV_JWT_SECRET:}
+    seed:
+      enabled: ${PHOENIXSEAL_DEV_SEED:false}

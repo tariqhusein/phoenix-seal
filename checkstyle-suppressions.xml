@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<!DOCTYPE suppressions PUBLIC
+    "-//Puppy Crawl//DTD Suppressions 1.1//EN"
+    "https://checkstyle.org/dtds/suppressions_1_1.dtd">
+
+<suppressions>
+    <!-- Lombok-generated code is not directly written, suppress on Lombok-annotated files -->
+    <suppress files=".*lombok.*" checks="."/>
+</suppressions>

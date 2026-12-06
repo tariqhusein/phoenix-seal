@@ -1,6 +1,23 @@
 spring:
   application:
     name: gateway
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: key-service
+              uri: http://localhost:8081
+              predicates:
+                - Path=/api/v1/users/**
+            - id: message-service-messages
+              uri: http://localhost:8084
+              predicates:
+                - Path=/api/v1/messages
+            - id: message-service-conversations
+              uri: http://localhost:8084
+              predicates:
+                - Path=/api/v1/conversations/**
 server:
   port: 8080
 management:
@@ -8,3 +25,17 @@ management:
     web:
       exposure:
         include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState
+phoenixseal:
+  dev:
+    jwt:
+      secret: ${PHOENIXSEAL_DEV_JWT_SECRET:}
