@@ -133,10 +133,12 @@
                 </plugin>
 
                 <!-- JaCoCo: instrument tests and generate individual module reports -->
+                <!-- JaCoCo: activate coverage instrumentation and reports in every module -->
                 <plugin>
                     <groupId>org.jacoco</groupId>
                     <artifactId>jacoco-maven-plugin</artifactId>
                     <version>${jacoco.version}</version>
+
                     <executions>
                         <execution>
                             <id>prepare-agent</id>
