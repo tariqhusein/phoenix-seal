@@ -12,6 +12,9 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.phoenixseal.message.domain.Outbox;
+import java.lang.reflect.Method;
+import java.sql.ResultSet;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
@@ -43,8 +46,12 @@ class OutboxRelayTest {
   private OutboxRelay outboxRelay;
 
   @BeforeEach
-  void setUp() {
+  void setUp() throws Exception {
     outboxRelay = new OutboxRelay(jdbc, kafkaTemplate, objectMapper);
+    // Inject the mock objectMapper into the private field for reflection tests
+    java.lang.reflect.Field field = OutboxRelay.class.getDeclaredField("objectMapper");
+    field.setAccessible(true);
+    field.set(outboxRelay, objectMapper);
   }
 
   @Test
@@ -241,5 +248,186 @@ class OutboxRelayTest {
         0);
     when(result.getRecordMetadata()).thenReturn(metadata);
     return result;
+  }
+
+  @Test
+  void extractCorrelationId_returnsCorrelationId_whenPresent() throws Exception {
+    // Use real ObjectMapper for this test
+    ObjectMapper realMapper = new ObjectMapper();
+    java.lang.reflect.Field field = OutboxRelay.class.getDeclaredField("objectMapper");
+    field.setAccessible(true);
+    field.set(outboxRelay, realMapper);
+
+    Method method = OutboxRelay.class.getDeclaredMethod("extractCorrelationId", String.class);
+    method.setAccessible(true);
+
+    String result = (String) method.invoke(outboxRelay, "{\"correlationId\":\"corr-123\"}");
+    assertThat(result).isEqualTo("corr-123");
+  }
+
+  @Test
+  void extractCorrelationId_returnsNull_whenCorrelationIdMissing() throws Exception {
+    ObjectMapper realMapper = new ObjectMapper();
+    java.lang.reflect.Field field = OutboxRelay.class.getDeclaredField("objectMapper");
+    field.setAccessible(true);
+    field.set(outboxRelay, realMapper);
+
+    Method method = OutboxRelay.class.getDeclaredMethod("extractCorrelationId", String.class);
+    method.setAccessible(true);
+
+    String result = (String) method.invoke(outboxRelay, "{\"otherField\":\"value\"}");
+    assertThat(result).isNull();
+  }
+
+  @Test
+  void extractCorrelationId_returnsNull_whenEmptyString() throws Exception {
+    ObjectMapper realMapper = new ObjectMapper();
+    java.lang.reflect.Field field = OutboxRelay.class.getDeclaredField("objectMapper");
+    field.setAccessible(true);
+    field.set(outboxRelay, realMapper);
+
+    Method method = OutboxRelay.class.getDeclaredMethod("extractCorrelationId", String.class);
+    method.setAccessible(true);
+
+    String result = (String) method.invoke(outboxRelay, "");
+    assertThat(result).isNull();
+  }
+
+  @Test
+  void publishRow_includesCorrelationIdHeader_whenPresent() {
+    UUID eventId = UUID.randomUUID();
+    Outbox row = createOutboxRow(1L, eventId, "partition-key",
+        "{\"payload\":\"data\"}", "{\"correlationId\":\"corr-456\"}", 0);
+
+    // Use real ObjectMapper for this test
+    ObjectMapper realMapper = new ObjectMapper();
+    try {
+      java.lang.reflect.Field field = OutboxRelay.class.getDeclaredField("objectMapper");
+      field.setAccessible(true);
+      field.set(outboxRelay, realMapper);
+    } catch (Exception e) {
+      throw new RuntimeException(e);
+    }
+
+    SendResult<String, String> sendResult = mockSendResult(0, 100L);
+    when(kafkaTemplate.send(any(ProducerRecord.class)))
+        .thenReturn(CompletableFuture.completedFuture(sendResult));
+
+    when(jdbc.query(anyString(), isA(RowMapper.class), eq(100))).thenReturn(List.of(row));
+
+    outboxRelay.publishUnpublished();
+
+    ArgumentCaptor<ProducerRecord<String, String>> recordCaptor =
+        ArgumentCaptor.forClass(ProducerRecord.class);
+    verify(kafkaTemplate).send(recordCaptor.capture());
+
+    ProducerRecord<String, String> record = recordCaptor.getValue();
+    List<Header> headers = Arrays.asList(record.headers().toArray());
+    assertThat(headers).hasSize(4); // eventId, type, version, correlationId
+
+    Header correlationHeader = headers.stream()
+        .filter(h -> h.key().equals("correlationId"))
+        .findFirst()
+        .orElse(null);
+    assertThat(correlationHeader).isNotNull();
+    assertThat(new String(correlationHeader.value())).isEqualTo("corr-456");
+  }
+
+  @Test
+  void mapRow_mapsAllFieldsCorrectly() throws Exception {
+    // Test the private mapRow method directly via reflection
+    Method method = OutboxRelay.class.getDeclaredMethod("mapRow", ResultSet.class);
+    method.setAccessible(true);
+
+    ResultSet rs = mock(ResultSet.class);
+    UUID eventId = UUID.randomUUID();
+    UUID aggregateId = UUID.randomUUID();
+    Instant now = Instant.now();
+    Instant nextAttempt = now.plusSeconds(10);
+
+    when(rs.getLong("id")).thenReturn(123L);
+    when(rs.getObject("event_id")).thenReturn(eventId);
+    when(rs.getString("event_type")).thenReturn("message.created");
+    when(rs.getInt("version")).thenReturn(1);
+    when(rs.getObject("aggregate_id")).thenReturn(aggregateId);
+    when(rs.getString("partition_key")).thenReturn("test-partition");
+    when(rs.getString("payload")).thenReturn("{\"test\":\"payload\"}");
+    when(rs.getString("headers")).thenReturn("{\"correlationId\":\"corr-789\"}");
+    when(rs.getTimestamp("created_at")).thenReturn(Timestamp.from(now));
+    when(rs.getTimestamp("published_at")).thenReturn(null);
+    when(rs.getInt("attempts")).thenReturn(5);
+    when(rs.getTimestamp("next_attempt_at")).thenReturn(Timestamp.from(nextAttempt));
+    when(rs.getString("last_error")).thenReturn("Some error");
+
+    Outbox outbox = (Outbox) method.invoke(outboxRelay, rs);
+
+    assertThat(outbox.getId()).isEqualTo(123L);
+    assertThat(outbox.getEventId()).isEqualTo(eventId);
+    assertThat(outbox.getEventType()).isEqualTo("message.created");
+    assertThat(outbox.getVersion()).isEqualTo(1);
+    assertThat(outbox.getAggregateId()).isEqualTo(aggregateId);
+    assertThat(outbox.getPartitionKey()).isEqualTo("test-partition");
+    assertThat(outbox.getPayload()).isEqualTo("{\"test\":\"payload\"}");
+    assertThat(outbox.getHeaders()).isEqualTo("{\"correlationId\":\"corr-789\"}");
+    assertThat(outbox.getCreatedAt()).isEqualTo(now);
+    assertThat(outbox.getPublishedAt()).isNull();
+    assertThat(outbox.getAttempts()).isEqualTo(5);
+    assertThat(outbox.getNextAttemptAt()).isEqualTo(nextAttempt);
+    assertThat(outbox.getLastError()).isEqualTo("Some error");
+  }
+
+  @Test
+  void mapRow_handlesNullPublishedAt() throws Exception {
+    Method method = OutboxRelay.class.getDeclaredMethod("mapRow", ResultSet.class);
+    method.setAccessible(true);
+
+    ResultSet rs = mock(ResultSet.class);
+    UUID eventId = UUID.randomUUID();
+    UUID aggregateId = UUID.randomUUID();
+    Instant now = Instant.now();
+
+    when(rs.getLong("id")).thenReturn(456L);
+    when(rs.getObject("event_id")).thenReturn(eventId);
+    when(rs.getString("event_type")).thenReturn("message.created");
+    when(rs.getInt("version")).thenReturn(2);
+    when(rs.getObject("aggregate_id")).thenReturn(aggregateId);
+    when(rs.getString("partition_key")).thenReturn("partition-2");
+    when(rs.getString("payload")).thenReturn("{\"test\":\"data\"}");
+    when(rs.getString("headers")).thenReturn("{}");
+    when(rs.getTimestamp("created_at")).thenReturn(Timestamp.from(now));
+    when(rs.getTimestamp("published_at")).thenReturn(Timestamp.from(now.plusSeconds(30)));
+    when(rs.getInt("attempts")).thenReturn(0);
+    when(rs.getTimestamp("next_attempt_at")).thenReturn(null);
+    when(rs.getString("last_error")).thenReturn(null);
+
+    Outbox outbox = (Outbox) method.invoke(outboxRelay, rs);
+
+    assertThat(outbox.getPublishedAt()).isEqualTo(now.plusSeconds(30));
+    assertThat(outbox.getNextAttemptAt()).isNull();
+    assertThat(outbox.getLastError()).isNull();
+  }
+
+  @Test
+  void handlePublishFailure_handlesNullCause() {
+    // Test when the CompletionException has no cause - use a subclass with public constructor
+    class NoCauseCompletionException extends CompletionException {
+      NoCauseCompletionException() {
+        super((Throwable) null);
+      }
+    }
+
+    Outbox row = createOutboxRow(1L, UUID.randomUUID(), "key", "{}", "{}", 0);
+
+    when(jdbc.query(anyString(), isA(RowMapper.class), eq(100))).thenReturn(List.of(row));
+    NoCauseCompletionException noCauseEx = new NoCauseCompletionException();
+    when(kafkaTemplate.send(any(ProducerRecord.class))).thenReturn(
+        CompletableFuture.failedFuture(noCauseEx));
+
+    outboxRelay.publishUnpublished();
+
+    // When cause is null, getMessage() returns the simple class name
+    verify(jdbc).update(
+        eq("UPDATE outbox SET attempts = ?, next_attempt_at = ?, last_error = ? WHERE id = ?"),
+        eq(1), any(Instant.class), eq("NoCauseCompletionException"), eq(1L));
   }
 }
