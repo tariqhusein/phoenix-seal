@@ -28,7 +28,6 @@ jobs:
       - name: Build
         run: ./mvnw -B -ntp -DskipTests package
       - name: Log in to Docker Hub
-        if: env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_TOKEN != ''
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -36,7 +35,6 @@ jobs:
       - name: Verify and generate coverage
         run: ./mvnw -B -ntp verify
       - name: SonarQube Scan
-        if: env.SONAR_TOKEN != ''
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: ./mvnw -B -ntp sonar:sonar -Psonar -Dsonar.token=${{ secrets.SONAR_TOKEN }}
