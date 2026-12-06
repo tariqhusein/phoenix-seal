@@ -23,3 +23,16 @@ after = []
 hitl = true
 risk = "high"
 refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "SonarQube shows code coverage measures"
+description = "Investigate and fix why SonarQube is not displaying code coverage measures for the PhoenixSeal project. Check CI configuration, coverage report generation, and SonarQube project settings."
+verify = "SonarQube dashboard shows coverage percentage for all services; coverage reports are generated in CI and uploaded correctly; quality gate passes on coverage thresholds."
+covers = []
+after = []
+hitl = false
+risk = "medium"
+notes = ["GitHub issue #47", "Sub-issue of Technical debt epic #45"]
+refine = true
