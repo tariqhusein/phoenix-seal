@@ -38,7 +38,23 @@ jobs:
         env:
           REGISTRY_AUTH_FILE: ${{ runner.temp }}/podman-auth.json
         run: ./mvnw -B -ntp verify
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0  # Shallow clones should be disabled for a better relevancy of analysis
+            # This step should build, test and generate coverage reports
+            # - name: Build and test
+            #   run: <build + test + generate coverage reports>
+      - name: Cache SonarQube packages
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.sonar/cache
+          key: ${{ runner.os }}-sonar
+          restore-keys: ${{ runner.os }}-sonar
       - name: SonarQube Scan
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        run: ./mvnw -U -B -ntp sonar:sonar -Psonar
+        with:
+          args: >
+            -Dsonar.organization=tariqhusein
+            -Dsonar.projectKey=tariqhusein_phoenix-seal
