@@ -33,3 +33,7 @@ Thumbs.db
 
 # Agent tooling: installed skills are restored with `npx skills install`
 .agents/
+
+# BMAD: local planning artifacts and render output
+_bmad-output/
+_bmad/render/
