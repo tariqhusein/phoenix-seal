@@ -46,6 +46,22 @@ jobs:
 
           echo "Testing authenticated pull:"
           docker pull hello-world:latest
+      - name: Docker diagnostics
+        run: |
+          echo "Docker context:"
+          docker context show
+
+          echo "Docker endpoint:"
+          docker info --format '{{.Name}}'
+
+          echo "Docker configuration location:"
+          echo "${DOCKER_CONFIG:-$HOME/.docker}"
+
+          echo "Docker registry authentication:"
+          jq -r '.auths | keys[]' ~/.docker/config.json
+
+          echo "Testcontainers environment:"
+          env | grep -E '^(DOCKER|TESTCONTAINERS)' | sed -E 's/=.*/=<set>/'
       - name: Build
         run: ./mvnw -B -ntp -DskipTests package
       - name: Verify and generate coverage
