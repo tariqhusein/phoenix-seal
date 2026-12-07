@@ -37,3 +37,7 @@ Thumbs.db
 # BMAD: local planning artifacts and render output
 _bmad-output/
 _bmad/render/
+
+# Node.js / npm
+node_modules/
+npm-debug.log*
