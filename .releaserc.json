@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json.schemastore.org/semantic-release.json",
+  "branches": [
+    "main"
+  ],
+  "plugins": [
+    "@semantic-release/commit-analyzer",
+    "@semantic-release/release-notes-generator",
+    [
+      "@semantic-release/changelog",
+      {
+        "changelogFile": "CHANGELOG.md",
+        "changelogTitle": "# Changelog\n\nAll notable changes to this project will be documented in this file.\n"
+      }
+    ],
+    [
+      "@semantic-release/exec",
+      {
+        "prepareCmd": "./mvnw -B -ntp versions:set -DnewVersion=${nextRelease.version} -DgenerateBackupPoms=false && ./mvnw -B -ntp versions:update-child-modules -DgenerateBackupPoms=false && ./mvnw -B -ntp versions:commit",
+        "publishCmd": "./mvnw -B -ntp clean verify deploy -DskipTests=false -DperformRelease=true"
+      }
+    ],
+    [
+      "@semantic-release/github",
+      {
+        "assets": [
+          {
+            "path": "CHANGELOG.md",
+            "label": "Changelog"
+          }
+        ]
+      }
+    ],
+    [
+      "@semantic-release/git",
+      {
+        "assets": [
+          "CHANGELOG.md",
+          "pom.xml",
+          "libs/common/pom.xml",
+          "libs/contracts/pom.xml",
+          "services/gateway/pom.xml",
+          "services/key-service/pom.xml",
+          "services/user-service/pom.xml",
+          "services/conversation-service/pom.xml",
+          "services/message-service/pom.xml",
+          "services/notification-service/pom.xml",
+          "services/presence-service/pom.xml",
+          "services/retention-worker/pom.xml"
+        ],
+        "message": "chore(release): ${nextRelease.version} [skip ci]\n\n${nextRelease.notes}"
+      }
+    ]
+  ],
+  "preset": "conventionalcommits",
+  "commitAnalyzer": {
+    "preset": "conventionalcommits"
+  },
+  "releaseNotesGenerator": {
+    "preset": "conventionalcommits",
+    "writerOpts": {
+      "groupBy": "type",
+      "commitGroupsSort": "title",
+      "commitsSort": ["scope", "subject"],
+      "noteGroupsSort": "title",
+      "notesSort": "compare"
+    }
+  }
+}
