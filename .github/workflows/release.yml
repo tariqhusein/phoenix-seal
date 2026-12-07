@@ -36,7 +36,7 @@ jobs:
           registry-url: 'https://npm.pkg.github.com'
 
       - name: Setup Java
-        uses: actions/setup-java@99b8673ff64fbf99d8d325f52f9a0b1b85a3c942 # v4.7.1
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
         with:
           distribution: temurin
           java-version: '21'
