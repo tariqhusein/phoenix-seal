@@ -63,7 +63,7 @@ jobs:
         if: github.event_name == 'pull_request'
         id: semantic_release_dryrun
         env:
-          GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "Running semantic-release in dry-run mode for PR #${{ github.event.number }}"
           npm exec --ignore-scripts -- semantic-release --dry-run --no-ci
@@ -81,10 +81,15 @@ jobs:
               body: `## Semantic Release Dry-Run Results\n\`\`\`\n${output}\n\`\`\``
             })
 
+      - name: Reconfigure git remote with PAT for release
+        if: github.event_name == 'push'
+        run: |
+          git remote set-url origin https://x-access-token:${{ secrets.GH_TOKEN }}@github.com/${{ github.repository }}
+
       - name: Run semantic-release (release on main)
         if: github.event_name == 'push'
         env:
-          GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}  # PAT with repo scope to bypass branch protection
+          GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
           MAVEN_USERNAME: ${{ secrets.GITHUB_ACTOR }}
           MAVEN_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
