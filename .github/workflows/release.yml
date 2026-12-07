@@ -84,7 +84,7 @@ jobs:
       - name: Run semantic-release (release on main)
         if: github.event_name == 'push'
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}  # PAT with repo scope to bypass branch protection
           MAVEN_USERNAME: ${{ secrets.GITHUB_ACTOR }}
           MAVEN_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
