@@ -63,7 +63,7 @@ jobs:
         if: github.event_name == 'pull_request'
         id: semantic_release_dryrun
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
         run: |
           echo "Running semantic-release in dry-run mode for PR #${{ github.event.number }}"
           npm exec --ignore-scripts -- semantic-release --dry-run --no-ci
