@@ -40,5 +40,4 @@ _bmad/render/
 
 # Node.js / npm
 node_modules/
-package-lock.json
 npm-debug.log*
