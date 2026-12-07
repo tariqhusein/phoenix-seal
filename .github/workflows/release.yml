@@ -23,20 +23,20 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '20'
           cache: 'npm'
           registry-url: 'https://npm.pkg.github.com'
 
       - name: Setup Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@99b8673ff64fbf99d8d325f52f9a0b1b85a3c942 # v4.7.1
         with:
           distribution: temurin
           java-version: '21'
@@ -47,7 +47,7 @@ jobs:
           gpg-passphrase: ${{ secrets.GPG_PASSPHRASE }}
 
       - name: Install semantic-release
-        run: npm ci
+        run: npm ci --ignore-scripts
         working-directory: ${{ github.workspace }}
 
       - name: Configure Git
@@ -66,11 +66,11 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "Running semantic-release in dry-run mode for PR #${{ github.event.number }}"
-          npx semantic-release --dry-run --no-ci
+          npm exec --ignore-scripts -- semantic-release --dry-run --no-ci
 
       - name: Comment dry-run results on PR
         if: github.event_name == 'pull_request' && steps.semantic_release_dryrun.outputs.dry_run_output != ''
-        uses: actions/github-script@v7
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
         with:
           script: |
             const output = `${{ steps.semantic_release_dryrun.outputs.dry_run_output }}`;
@@ -91,4 +91,4 @@ jobs:
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
         run: |
           echo "Running semantic-release for release on main"
-          npx semantic-release
+          npm exec --ignore-scripts -- semantic-release
