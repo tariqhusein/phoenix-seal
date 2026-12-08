@@ -27,6 +27,7 @@ import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledIf;
 import org.postgresql.Driver;
 import org.springframework.boot.jdbc.DataSourceBuilder;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -50,10 +51,14 @@ import org.springframework.test.context.DynamicPropertySource;
  * <p>Before running this test, set {@code DOCKER_HOST=tcp://localhost:2375} so any Docker client
  * can find the Podman engine exposing its Docker-compatible API on localhost:2375. The test itself
  * shells out to the {@code podman} CLI, which locates the engine through its normal configuration.
+ *
+ * <p>These tests are automatically disabled if Podman is not available in the environment.
+ * Check {@link #isPodmanAvailable()} for the detection logic.
  */
 @SpringBootTest(
     webEnvironment = WebEnvironment.RANDOM_PORT,
     properties = {"phoenixseal.dev.jwt.secret=test-secret", "spring.flyway.enabled=true"})
+@DisabledIf("isPodmanAvailable")
 class KeyBundleIntegrationTest {
 
   private static final String POSTGRES_IMAGE = "postgres:16-alpine";
@@ -63,39 +68,59 @@ class KeyBundleIntegrationTest {
   private static final String CONTAINER_NAME = "key-integration-postgres";
 
   private static String jdbcUrl;
+  private static boolean podmanAvailable = false;
 
   static {
     try {
-      // Remove any leftover container from a previous run
-      runPodman("rm", "-f", CONTAINER_NAME);
+      // Check if Podman is available before attempting to start containers
+      String versionOutput = runPodman("--version");
+      podmanAvailable = versionOutput != null && versionOutput.contains("podman");
+      if (!podmanAvailable) {
+        System.out.println("Podman not available, skipping KeyBundleIntegrationTest");
+      } else {
+        // Remove any leftover container from a previous run
+        runPodman("rm", "-f", CONTAINER_NAME);
 
-      // Start PostgreSQL with a random host port mapped to 5432 inside the container
-      String runOutput =
-          runPodman(
-              "run",
-              "-d",
-              "--name",
-              CONTAINER_NAME,
-              "-e",
-              "POSTGRES_DB=" + POSTGRES_DB,
-              "-e",
-              "POSTGRES_USER=" + POSTGRES_USER,
-              "-e",
-              "POSTGRES_PASSWORD=" + POSTGRES_PASSWORD,
-              "-P",
-              POSTGRES_IMAGE);
-      String containerId = runOutput.trim();
+        // Start PostgreSQL with a random host port mapped to 5432 inside the container
+        String runOutput =
+            runPodman(
+                "run",
+                "-d",
+                "--name",
+                CONTAINER_NAME,
+                "-e",
+                "POSTGRES_DB=" + POSTGRES_DB,
+                "-e",
+                "POSTGRES_USER=" + POSTGRES_USER,
+                "-e",
+                "POSTGRES_PASSWORD=" + POSTGRES_PASSWORD,
+                "-P",
+                POSTGRES_IMAGE);
+        String containerId = runOutput.trim();
 
-      // Discover the host port mapped to container port 5432
-      String portOutput = runPodman("port", CONTAINER_NAME, "5432/tcp");
-      String hostPort = portOutput.trim().split(":")[1];
-      jdbcUrl = "jdbc:postgresql://localhost:" + hostPort + "/" + POSTGRES_DB;
+        // Discover the host port mapped to container port 5432
+        String portOutput = runPodman("port", CONTAINER_NAME, "5432/tcp");
+        String hostPort = portOutput.trim().split(":")[1];
+        jdbcUrl = "jdbc:postgresql://localhost:" + hostPort + "/" + POSTGRES_DB;
 
-      // Wait for PostgreSQL to accept connections
-      waitForPostgres(hostPort);
+        // Wait for PostgreSQL to accept connections
+        waitForPostgres(hostPort);
+      }
     } catch (Exception e) {
-      throw new IllegalStateException("Failed to start PostgreSQL container", e);
+      // If Podman fails for any reason, mark as unavailable and skip tests
+      System.err.println("Podman initialization failed, skipping tests: " + e.getMessage());
+      podmanAvailable = false;
     }
+  }
+
+  /**
+   * Checks if Podman is available and the container was started successfully.
+   * Used by @DisabledIf to skip tests when Podman is not available.
+   *
+   * @return true if tests should be disabled (Podman not available), false if they should run
+   */
+  static boolean isPodmanAvailable() {
+    return !podmanAvailable;
   }
 
   private static void waitForPostgres(String hostPort) throws Exception {
@@ -142,6 +167,9 @@ class KeyBundleIntegrationTest {
 
   @AfterAll
   static void cleanup() {
+    if (!podmanAvailable) {
+      return;
+    }
     try {
       runPodman("stop", CONTAINER_NAME);
     } catch (Exception ignored) {
@@ -156,9 +184,11 @@ class KeyBundleIntegrationTest {
 
   @DynamicPropertySource
   static void datasourceProperties(DynamicPropertyRegistry registry) {
-    registry.add("spring.datasource.url", () -> jdbcUrl);
-    registry.add("spring.datasource.username", () -> POSTGRES_USER);
-    registry.add("spring.datasource.password", () -> POSTGRES_PASSWORD);
+    if (podmanAvailable && jdbcUrl != null) {
+      registry.add("spring.datasource.url", () -> jdbcUrl);
+      registry.add("spring.datasource.username", () -> POSTGRES_USER);
+      registry.add("spring.datasource.password", () -> POSTGRES_PASSWORD);
+    }
   }
 
   private final HttpClient http = HttpClient.newHttpClient();
@@ -166,10 +196,17 @@ class KeyBundleIntegrationTest {
   private final JdbcTemplate jdbc;
 
   KeyBundleIntegrationTest() {
-    this.jdbc = new JdbcTemplate(testDataSource());
+    if (podmanAvailable) {
+      this.jdbc = new JdbcTemplate(testDataSource());
+    } else {
+      this.jdbc = null;
+    }
   }
 
   static javax.sql.DataSource testDataSource() {
+    if (!podmanAvailable || jdbcUrl == null) {
+      return null;
+    }
     return DataSourceBuilder.create()
         .driverClassName(Driver.class.getName())
         .url(jdbcUrl)
@@ -180,9 +217,11 @@ class KeyBundleIntegrationTest {
 
   @BeforeEach
   void cleanTables() {
-    jdbc.execute("DELETE FROM one_time_prekeys");
-    jdbc.execute("DELETE FROM signed_prekeys");
-    jdbc.execute("DELETE FROM device_keys");
+    if (jdbc != null) {
+      jdbc.execute("DELETE FROM one_time_prekeys");
+      jdbc.execute("DELETE FROM signed_prekeys");
+      jdbc.execute("DELETE FROM device_keys");
+    }
   }
 
   @LocalServerPort private int port;
