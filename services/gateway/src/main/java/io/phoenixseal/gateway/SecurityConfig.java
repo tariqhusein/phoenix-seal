@@ -18,7 +18,9 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.security.oauth2.jwt.ReactiveJwtDecoders;
 import org.springframework.security.web.server.SecurityWebFilterChain;
@@ -117,7 +119,15 @@ public class SecurityConfig {
         principal, null, java.util.Collections.emptyList()));
   }
 
-  private Mono<Void> authenticationEntryPoint(ServerWebExchange exchange,
+  /**
+   * Handles authentication failures and maps them to RFC 7807 problem responses.
+   * Package-private for testing.
+   *
+   * @param exchange the server web exchange
+   * @param ex the authentication exception
+   * @return a Mono that completes when the response is written
+   */
+  Mono<Void> authenticationEntryPoint(ServerWebExchange exchange,
       AuthenticationException ex) {
     ServerHttpResponse response = exchange.getResponse();
     response.setStatusCode(HttpStatus.UNAUTHORIZED);
@@ -129,15 +139,70 @@ public class SecurityConfig {
     problem.setType("urn:phoenixseal:problem:unauthorized");
     problem.setTitle("Unauthorized");
     problem.setStatus(401);
-    problem.setDetail("Authentication required");
     problem.setInstance(exchange.getRequest().getPath().value());
-    problem.setCode("UNAUTHENTICATED");
     problem.setCorrelationId(UserContext.getCorrelationId());
+
+    // Determine specific error code based on exception type
+    String code = "UNAUTHENTICATED";
+    String detail = "Authentication required";
+    Integer retryAfter = null;
+
+    Throwable cause = ex.getCause();
+    while (cause != null) {
+      if (cause instanceof BadJwtException badJwt) {
+        String message = badJwt.getMessage();
+        if (message != null && message.toLowerCase().contains("expired")) {
+          code = "TOKEN_EXPIRED";
+          detail = "Access token expired";
+          retryAfter = 60; // seconds until token typically expires
+        } else {
+          code = "INVALID_TOKEN";
+          detail = "Invalid token";
+        }
+        break;
+      } else if (cause instanceof JwtException) {
+        // Check if it's a connection/IO error (Keycloak down)
+        Throwable rootCause = cause.getCause();
+        while (rootCause != null) {
+          if (rootCause instanceof java.io.IOException
+              || rootCause instanceof java.net.ConnectException
+              || rootCause instanceof java.net.SocketTimeoutException) {
+            response.setStatusCode(HttpStatus.SERVICE_UNAVAILABLE);
+            problem.setStatus(503);
+            code = "IDENTITY_PROVIDER_DOWN";
+            detail = "Identity provider temporarily unavailable";
+            break;
+          }
+          rootCause = rootCause.getCause();
+        }
+        if (!code.equals("IDENTITY_PROVIDER_DOWN")) {
+          code = "INVALID_TOKEN";
+          detail = "Invalid token";
+        }
+        break;
+      }
+      cause = cause.getCause();
+    }
+
+    problem.setCode(code);
+    problem.setDetail(detail);
+
+    if (retryAfter != null) {
+      response.getHeaders().set("Retry-After", retryAfter.toString());
+    }
 
     return writeProblem(response, problem);
   }
 
-  private Mono<Void> accessDeniedHandler(ServerWebExchange exchange,
+  /**
+   * Handles access denied failures and maps them to RFC 7807 problem responses.
+   * Package-private for testing.
+   *
+   * @param exchange the server web exchange
+   * @param ex the access denied exception
+   * @return a Mono that completes when the response is written
+   */
+  Mono<Void> accessDeniedHandler(ServerWebExchange exchange,
       org.springframework.security.access.AccessDeniedException ex) {
     ServerHttpResponse response = exchange.getResponse();
     response.setStatusCode(HttpStatus.FORBIDDEN);
