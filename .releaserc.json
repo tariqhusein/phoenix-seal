@@ -48,7 +48,8 @@
           "services/presence-service/pom.xml",
           "services/retention-worker/pom.xml"
         ],
-        "message": "chore(release): ${nextRelease.version} [skip ci]\n\n${nextRelease.notes}"
+        "message": "chore(release): ${nextRelease.version} [skip ci]\n\n${nextRelease.notes}",
+        "push": false
       }
     ]
   ],
