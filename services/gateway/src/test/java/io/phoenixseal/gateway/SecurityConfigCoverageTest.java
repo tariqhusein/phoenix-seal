@@ -2,26 +2,21 @@ package io.phoenixseal.gateway;
 
 import static java.util.Collections.singletonMap;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.phoenixseal.common.security.UserContext;
 import io.phoenixseal.contracts.problem.Problem;
 import java.lang.reflect.Method;
 import java.util.Collections;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.web.server.WebFilter;
 import org.springframework.web.server.WebFilterChain;
 import reactor.core.publisher.Mono;
@@ -52,6 +47,7 @@ class SecurityConfigCoverageTest {
     // we test that the method exists and returns a ReactiveJwtDecoder
     try {
       Method method = SecurityConfig.class.getDeclaredMethod("reactiveJwtDecoder");
+      assertNotNull(method);
       method.setAccessible(true);
 
       // We can't easily test this without a running Keycloak
