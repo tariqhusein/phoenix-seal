@@ -81,13 +81,9 @@ jobs:
               body: `## Semantic Release Dry-Run Results\n\`\`\`\n${output}\n\`\`\``
             })
 
-      - name: Reconfigure git remote with PAT for release
-        if: github.event_name == 'push'
-        run: |
-          git remote set-url origin https://x-access-token:${{ secrets.GH_TOKEN }}@github.com/${{ github.repository }}
-
       - name: Run semantic-release (release on main)
         if: github.event_name == 'push'
+        id: semantic_release
         env:
           GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
           MAVEN_USERNAME: ${{ secrets.GITHUB_ACTOR }}
@@ -97,3 +93,11 @@ jobs:
         run: |
           echo "Running semantic-release for release on main"
           npm exec --ignore-scripts -- semantic-release
+
+      - name: Push release commit and tag with PAT
+        if: github.event_name == 'push' && steps.semantic_release.outputs.released == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: |
+          git remote set-url origin https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}
+          git push --follow-tags origin HEAD:main
