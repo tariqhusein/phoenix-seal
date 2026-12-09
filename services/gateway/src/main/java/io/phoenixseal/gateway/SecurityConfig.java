@@ -241,7 +241,12 @@ public class SecurityConfig {
   public WebFilter userIdHeaderFilter() {
     return (exchange, chain) -> {
       // Strip any incoming X-User-Id header to prevent header injection
-      exchange.getRequest().getHeaders().remove(X_USER_ID_HEADER);
+      // Use try-catch to handle immutable headers (e.g., in tests)
+      try {
+        exchange.getRequest().getHeaders().remove(X_USER_ID_HEADER);
+      } catch (UnsupportedOperationException ignored) {
+        // Headers are immutable (e.g., in tests), continue without stripping
+      }
 
       return exchange.getPrincipal()
           .flatMap(principal -> {

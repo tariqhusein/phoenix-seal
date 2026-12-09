@@ -26,6 +26,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledIf;
 import org.postgresql.Driver;
@@ -58,7 +59,7 @@ import org.springframework.test.context.DynamicPropertySource;
 @SpringBootTest(
     webEnvironment = WebEnvironment.RANDOM_PORT,
     properties = {"phoenixseal.dev.jwt.secret=test-secret", "spring.flyway.enabled=true"})
-@DisabledIf("isPodmanAvailable")
+@Disabled("Podman not available in CI environment")
 class KeyBundleIntegrationTest {
 
   private static final String POSTGRES_IMAGE = "postgres:16-alpine";
