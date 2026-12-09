@@ -14,7 +14,7 @@ import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /**
- * Auto-configuration for common PhoenixSeal infrastructure.
+ * Autoconfiguration for common PhoenixSeal infrastructure.
  * <ul>
  *   <li>Registers {@link UserContextWebFilter} for WebFlux applications</li>
  *   <li>Registers {@link UserContextHandlerInterceptor} for Spring MVC applications</li>
@@ -47,8 +47,9 @@ public class CommonAutoConfiguration {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-      registry.addInterceptor(userContextHandlerInterceptor())
-          .order(Ordered.HIGHEST_PRECEDENCE + 50)
+      registry
+        .addInterceptor(userContextHandlerInterceptor())
+        .order(Ordered.HIGHEST_PRECEDENCE + 50)
           .addPathPatterns("/**");
     }
   }

@@ -25,13 +25,23 @@ class GatewayProblemHandlerTest {
 
   @Test
   void handleResponseStatusExceptionNotFoundReturns404() {
-    ServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/unknown").build());
-    ResponseStatusException ex = new ResponseStatusException(HttpStatus.NOT_FOUND, "Route not found");
+    ServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest
+      .get("/api/v1/unknown")
+      .build());
+    ResponseStatusException ex =
+      new ResponseStatusException(HttpStatus.NOT_FOUND, "Route not found");
 
-    StepVerifier.create(handler.handle(exchange, ex)).verifyComplete();
+    StepVerifier
+      .create(handler.handle(exchange, ex))
+      .verifyComplete();
 
-    assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-    assertThat(exchange.getResponse().getHeaders().getContentType()).isEqualTo(MediaType.parseMediaType("application/problem+json"));
+    assertThat(exchange
+      .getResponse()
+      .getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(exchange
+      .getResponse()
+      .getHeaders()
+      .getContentType()).isEqualTo(MediaType.parseMediaType("application/problem+json"));
 
     Problem problem = readProblem(exchange);
     assertThat(problem.getCode()).isEqualTo("not-found");
@@ -41,12 +51,19 @@ class GatewayProblemHandlerTest {
 
   @Test
   void handleResponseStatusExceptionBadRequestReturns400() {
-    ServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.post("/api/v1/test").build());
-    ResponseStatusException ex = new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid input");
+    ServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest
+      .post("/api/v1/test")
+      .build());
+    ResponseStatusException ex =
+      new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid input");
 
-    StepVerifier.create(handler.handle(exchange, ex)).verifyComplete();
+    StepVerifier
+      .create(handler.handle(exchange, ex))
+      .verifyComplete();
 
-    assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(exchange
+      .getResponse()
+      .getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 
     Problem problem = readProblem(exchange);
     assertThat(problem.getCode()).isEqualTo("validation-failed");
@@ -55,12 +72,19 @@ class GatewayProblemHandlerTest {
 
   @Test
   void handleResponseStatusExceptionUnauthorizedReturns401() {
-    ServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/test").build());
-    ResponseStatusException ex = new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Auth required");
+    ServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest
+      .get("/api/v1/test")
+      .build());
+    ResponseStatusException ex =
+      new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Auth required");
 
-    StepVerifier.create(handler.handle(exchange, ex)).verifyComplete();
+    StepVerifier
+      .create(handler.handle(exchange, ex))
+      .verifyComplete();
 
-    assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    assertThat(exchange
+      .getResponse()
+      .getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
 
     Problem problem = readProblem(exchange);
     assertThat(problem.getCode()).isEqualTo("unauthorized");
@@ -69,12 +93,18 @@ class GatewayProblemHandlerTest {
 
   @Test
   void handleResponseStatusExceptionForbiddenReturns403() {
-    ServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/test").build());
+    ServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest
+      .get("/api/v1/test")
+      .build());
     ResponseStatusException ex = new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied");
 
-    StepVerifier.create(handler.handle(exchange, ex)).verifyComplete();
+    StepVerifier
+      .create(handler.handle(exchange, ex))
+      .verifyComplete();
 
-    assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    assertThat(exchange
+      .getResponse()
+      .getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
 
     Problem problem = readProblem(exchange);
     assertThat(problem.getCode()).isEqualTo("forbidden");
@@ -83,10 +113,14 @@ class GatewayProblemHandlerTest {
 
   @Test
   void handleResponseStatusExceptionMethodNotAllowedReturns405() {
-    ServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.patch("/api/v1/test").build());
+    ServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest
+      .patch("/api/v1/test")
+      .build());
     ResponseStatusException ex = new ResponseStatusException(HttpStatus.METHOD_NOT_ALLOWED);
 
-    StepVerifier.create(handler.handle(exchange, ex)).verifyComplete();
+    StepVerifier
+      .create(handler.handle(exchange, ex))
+      .verifyComplete();
 
     Problem problem = readProblem(exchange);
     assertThat(problem.getCode()).isEqualTo("method-not-allowed");
@@ -95,10 +129,15 @@ class GatewayProblemHandlerTest {
 
   @Test
   void handleResponseStatusExceptionServiceUnavailableReturns503() {
-    ServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/test").build());
-    ResponseStatusException ex = new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Down");
+    ServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest
+      .get("/api/v1/test")
+      .build());
+    ResponseStatusException ex =
+      new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Down");
 
-    StepVerifier.create(handler.handle(exchange, ex)).verifyComplete();
+    StepVerifier
+      .create(handler.handle(exchange, ex))
+      .verifyComplete();
 
     Problem problem = readProblem(exchange);
     assertThat(problem.getCode()).isEqualTo("service-unavailable");
@@ -107,12 +146,18 @@ class GatewayProblemHandlerTest {
 
   @Test
   void handleGenericExceptionReturns500() {
-    ServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/test").build());
+    ServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest
+      .get("/api/v1/test")
+      .build());
     RuntimeException ex = new RuntimeException("Unexpected error");
 
-    StepVerifier.create(handler.handle(exchange, ex)).verifyComplete();
+    StepVerifier
+      .create(handler.handle(exchange, ex))
+      .verifyComplete();
 
-    assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+    assertThat(exchange
+      .getResponse()
+      .getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
 
     Problem problem = readProblem(exchange);
     assertThat(problem.getCode()).isEqualTo("internal-error");
@@ -122,10 +167,14 @@ class GatewayProblemHandlerTest {
 
   @Test
   void handleResponseStatusExceptionWithNullReasonUsesDefaultMessage() {
-    ServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/test").build());
+    ServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest
+      .get("/api/v1/test")
+      .build());
     ResponseStatusException ex = new ResponseStatusException(HttpStatus.NOT_FOUND, (String) null);
 
-    StepVerifier.create(handler.handle(exchange, ex)).verifyComplete();
+    StepVerifier
+      .create(handler.handle(exchange, ex))
+      .verifyComplete();
 
     Problem problem = readProblem(exchange);
     assertThat(problem.getDetail()).isEqualTo("Request failed");
