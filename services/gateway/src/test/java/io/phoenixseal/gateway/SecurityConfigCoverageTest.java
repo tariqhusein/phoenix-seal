@@ -343,8 +343,7 @@ class SecurityConfigCoverageTest {
     Method method = SecurityConfig.class.getDeclaredMethod("authenticationEntryPoint",
         ServerWebExchange.class, AuthenticationException.class);
     method.setAccessible(true);
-    Mono<Void> result = (Mono<Void>) method.invoke(securityConfig,
-      exchange, authException);
+    Mono<Void> result = (Mono<Void>) method.invoke(securityConfig, exchange, authException);
 
     StepVerifier
         .create(result)
