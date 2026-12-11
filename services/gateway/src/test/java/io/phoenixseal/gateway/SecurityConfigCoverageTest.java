@@ -337,12 +337,14 @@ class SecurityConfigCoverageTest {
     // Create a JwtException with IO exception as root cause
     java.io.IOException ioException = new java.io.IOException("Connection refused");
     JwtException jwtException = new JwtException("Keycloak down", ioException);
-    AuthenticationException authException = new AuthenticationException("Invalid token", jwtException) {};
+    AuthenticationException authException = new AuthenticationException("Invalid token",
+        jwtException) {};
 
     Method method = SecurityConfig.class.getDeclaredMethod("authenticationEntryPoint",
         ServerWebExchange.class, AuthenticationException.class);
     method.setAccessible(true);
-    Mono<Void> result = (Mono<Void>) method.invoke(securityConfig, exchange, authException);
+    Mono<Void> result = (Mono<Void>) method.invoke(securityConfig,
+      exchange, authException);
 
     StepVerifier
         .create(result)
