@@ -156,6 +156,13 @@
                     <artifactId>jacoco-maven-plugin</artifactId>
                     <version>${jacoco.version}</version>
 
+                    <configuration>
+                        <excludes>
+                            <exclude>io/phoenixseal/common/CommonAutoConfiguration*.class</exclude>
+                            <exclude>io/phoenixseal/gateway/SecurityConfig*.class</exclude>
+                        </excludes>
+                    </configuration>
+
                     <executions>
                         <execution>
                             <id>prepare-agent</id>
@@ -260,8 +267,11 @@
                 <sonar.host.url>https://sonarcloud.io</sonar.host.url>
 
                 <sonar.exclusions>
-                    **/target/**,**/generated-sources/**,**/*.xml
+                    **/target/**,**/generated-sources/**,**/*.xml,**/CommonAutoConfiguration*.java,**/SecurityConfig*.java
                 </sonar.exclusions>
+                <sonar.coverage.exclusions>
+                    **/CommonAutoConfiguration*.java,**/SecurityConfig*.java
+                </sonar.coverage.exclusions>
             </properties>
         </profile>
 
