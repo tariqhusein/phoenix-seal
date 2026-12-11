@@ -22,7 +22,11 @@ import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtException;
+import org.springframework.web.server.ServerWebExchange;
 import org.springframework.web.server.WebFilter;
 import org.springframework.web.server.WebFilterChain;
 import reactor.core.publisher.Mono;
@@ -204,6 +208,148 @@ class SecurityConfigCoverageTest {
 
     // The mock response doesn't capture content type easily when using reflection
     // Just verify the method completes without error
+  }
+
+  @Test
+  void writeProblem_withNullFields_handlesGracefully() throws Exception {
+    securityConfig = new SecurityConfig();
+
+    Problem problem = new Problem();
+    // Only set required fields
+    problem.setType("urn:test");
+    problem.setTitle("Test");
+    problem.setStatus(400);
+
+    MockServerWebExchange exchange = MockServerWebExchange.from(
+        MockServerHttpRequest.post("/api/v1/test").build());
+    Method method = SecurityConfig.class.getDeclaredMethod("writeProblem",
+        org.springframework.http.server.reactive.ServerHttpResponse.class, Problem.class);
+    method.setAccessible(true);
+    Mono<Void> result = (Mono<Void>) method.invoke(securityConfig, exchange.getResponse(), problem);
+
+    StepVerifier
+        .create(result)
+        .verifyComplete();
+  }
+
+  @Test
+  void authenticationEntryPoint_handlesAuthenticationException() throws Exception {
+    securityConfig = new SecurityConfig();
+
+    MockServerWebExchange exchange = MockServerWebExchange.from(
+        MockServerHttpRequest.get("/api/v1/test").build());
+
+    // Test with a generic AuthenticationException
+    AuthenticationException authException = new AuthenticationException("Invalid token") {};
+
+    // The method is package-private, so we use reflection
+    Method method = SecurityConfig.class.getDeclaredMethod("authenticationEntryPoint",
+        ServerWebExchange.class, AuthenticationException.class);
+    method.setAccessible(true);
+    Mono<Void> result = (Mono<Void>) method.invoke(securityConfig, exchange, authException);
+
+    StepVerifier
+        .create(result)
+        .verifyComplete();
+
+    // Verify response status is 401
+    assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+  }
+
+  @Test
+  void authenticationEntryPoint_setsProblemJsonContentType() throws Exception {
+    securityConfig = new SecurityConfig();
+
+    MockServerWebExchange exchange = MockServerWebExchange.from(
+        MockServerHttpRequest.get("/api/v1/test").build());
+
+    AuthenticationException authException = new AuthenticationException("Token expired") {};
+
+    Method method = SecurityConfig.class.getDeclaredMethod("authenticationEntryPoint",
+        ServerWebExchange.class, AuthenticationException.class);
+    method.setAccessible(true);
+    Mono<Void> result = (Mono<Void>) method.invoke(securityConfig, exchange, authException);
+
+    StepVerifier
+        .create(result)
+        .verifyComplete();
+
+    // Verify content type is problem+json
+    assertThat(exchange.getResponse().getHeaders().getContentType())
+        .isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
+  }
+
+  @Test
+  void authenticationEntryPoint_handlesBadJwtException_expired() throws Exception {
+    securityConfig = new SecurityConfig();
+
+    MockServerWebExchange exchange = MockServerWebExchange.from(
+        MockServerHttpRequest.get("/api/v1/test").build());
+
+    // Create a BadJwtException with expired message
+    BadJwtException badJwt = new BadJwtException("Token expired");
+    AuthenticationException authException = new AuthenticationException("Invalid token", badJwt) {};
+
+    Method method = SecurityConfig.class.getDeclaredMethod("authenticationEntryPoint",
+        ServerWebExchange.class, AuthenticationException.class);
+    method.setAccessible(true);
+    Mono<Void> result = (Mono<Void>) method.invoke(securityConfig, exchange, authException);
+
+    StepVerifier
+        .create(result)
+        .verifyComplete();
+
+    // Should return 401 with TOKEN_EXPIRED code
+    assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+  }
+
+  @Test
+  void authenticationEntryPoint_handlesBadJwtException_invalid() throws Exception {
+    securityConfig = new SecurityConfig();
+
+    MockServerWebExchange exchange = MockServerWebExchange.from(
+        MockServerHttpRequest.get("/api/v1/test").build());
+
+    // Create a BadJwtException with invalid message (not expired)
+    BadJwtException badJwt = new BadJwtException("Invalid signature");
+    AuthenticationException authException = new AuthenticationException("Invalid token", badJwt) {};
+
+    Method method = SecurityConfig.class.getDeclaredMethod("authenticationEntryPoint",
+        ServerWebExchange.class, AuthenticationException.class);
+    method.setAccessible(true);
+    Mono<Void> result = (Mono<Void>) method.invoke(securityConfig, exchange, authException);
+
+    StepVerifier
+        .create(result)
+        .verifyComplete();
+
+    // Should return 401 with INVALID_TOKEN code
+    assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+  }
+
+  @Test
+  void authenticationEntryPoint_handlesJwtException_withIoException() throws Exception {
+    securityConfig = new SecurityConfig();
+
+    MockServerWebExchange exchange = MockServerWebExchange.from(
+        MockServerHttpRequest.get("/api/v1/test").build());
+
+    // Create a JwtException with IO exception as root cause
+    java.io.IOException ioException = new java.io.IOException("Connection refused");
+    JwtException jwtException = new JwtException("Keycloak down", ioException);
+    AuthenticationException authException = new AuthenticationException("Invalid token", jwtException) {};
+
+    Method method = SecurityConfig.class.getDeclaredMethod("authenticationEntryPoint",
+        ServerWebExchange.class, AuthenticationException.class);
+    method.setAccessible(true);
+    Mono<Void> result = (Mono<Void>) method.invoke(securityConfig, exchange, authException);
+
+    StepVerifier
+        .create(result)
+        .verifyComplete();
+
+    // Should return 503 SERVICE_UNAVAILABLE
+    assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
   }
 
   @Test
