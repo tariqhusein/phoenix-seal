@@ -59,7 +59,6 @@ import org.springframework.test.context.DynamicPropertySource;
 @SpringBootTest(
     webEnvironment = WebEnvironment.RANDOM_PORT,
     properties = {"phoenixseal.dev.jwt.secret=test-secret", "spring.flyway.enabled=true"})
-@Disabled("Podman not available in CI environment")
 class KeyBundleIntegrationTest {
 
   private static final String POSTGRES_IMAGE = "postgres:16-alpine";
