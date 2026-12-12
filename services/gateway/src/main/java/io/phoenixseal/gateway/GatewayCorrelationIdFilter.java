@@ -21,7 +21,7 @@ public class GatewayCorrelationIdFilter implements WebFilter {
   private static final String HEADER = "X-Correlation-ID";
 
   @Override
-  public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
+  public Mono<Void> filter(final ServerWebExchange exchange, final WebFilterChain chain) {
     String headerValue = exchange.getRequest().getHeaders().getFirst(HEADER);
     final String correlationId =
         CorrelationIdHolder.isValid(headerValue) ? headerValue : CorrelationIdHolder.generate();
