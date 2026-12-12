@@ -61,7 +61,7 @@ public class GatewaySharedSecretJwtFilter implements WebFilter {
     response.setStatusCode(HttpStatus.UNAUTHORIZED);
     response.getHeaders().set("WWW-Authenticate", "Bearer");
     response.getHeaders().setContentType(MediaType.parseMediaType("application/problem+json"));
-    Problem problem = Problem.builder().build();
+    Problem problem = new Problem();
     problem.setType("urn:phoenixseal:problem:unauthorized");
     problem.setTitle("Unauthorized");
     problem.setStatus(401);

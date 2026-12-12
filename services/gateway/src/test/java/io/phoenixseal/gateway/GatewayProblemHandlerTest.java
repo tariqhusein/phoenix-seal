@@ -154,7 +154,7 @@ class GatewayProblemHandlerTest {
   }
 
   private Problem readProblem(ServerWebExchange exchange, Throwable ex) {
-    Problem problem = Problem.builder().build();
+    Problem problem = new Problem();
     HttpStatusCode statusCode = exchange.getResponse().getStatusCode();
     HttpStatus status = HttpStatus.valueOf(statusCode.value());
 

@@ -34,7 +34,9 @@ public class GlobalExceptionHandler {
    */
   public ResponseEntity<Problem> handleConversationException(ConversationException ex) {
     log.warn("Conversation error [{}]: {}", ex.getCode(), ex.getMessage());
-    return ResponseEntity.status(ex.getStatus()).body(ex.toProblem());
+    return ResponseEntity
+      .status(ex.getStatus())
+      .body(ex.toProblem());
   }
 
   @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -45,21 +47,25 @@ public class GlobalExceptionHandler {
    * @return the problem detail response
    */
   public ResponseEntity<Problem> handleValidationException(MethodArgumentNotValidException ex) {
-    List<ProblemField> fields = ex.getBindingResult().getFieldErrors().stream()
-        .map(this::toProblemField)
-        .collect(Collectors.toList());
+    List<ProblemField> fields = ex
+      .getBindingResult()
+      .getFieldErrors()
+      .stream()
+      .map(this::toProblemField)
+      .collect(Collectors.toList());
 
-    Problem problem = Problem.builder()
-        .type("about:blank")
-        .title("Validation Failed")
-        .status(HttpStatus.BAD_REQUEST.value())
-        .detail("Request validation failed")
-        .code("VALIDATION_ERROR")
-        .errors(fields)
-        .build();
+    Problem problem = new Problem();
+    problem.setType("about:blank");
+    problem.setTitle("Validation Failed");
+    problem.setStatus(HttpStatus.BAD_REQUEST.value());
+    problem.setDetail("Request validation failed");
+    problem.setCode("VALIDATION_ERROR");
+    problem.setErrors(fields);
 
     log.warn("Validation error: {}", problem.getDetail());
-    return ResponseEntity.badRequest().body(problem);
+    return ResponseEntity
+      .badRequest()
+      .body(problem);
   }
 
   @ExceptionHandler(ConstraintViolationException.class)
@@ -70,23 +76,28 @@ public class GlobalExceptionHandler {
    * @return the problem detail response
    */
   public ResponseEntity<Problem> handleConstraintViolation(ConstraintViolationException ex) {
-    List<ProblemField> fields = ex.getConstraintViolations().stream()
-        .map(v -> ProblemField.builder()
-            .pointer(v.getPropertyPath().toString())
-            .detail(v.getMessage())
-            .build())
+    List<ProblemField> fields = ex
+        .getConstraintViolations()
+        .stream()
+        .map(v -> {
+          var f = new ProblemField();
+          f.setPointer(v.getPropertyPath().toString());
+          f.setDetail(v.getMessage());
+          return f;
+        })
         .collect(Collectors.toList());
 
-    Problem problem = Problem.builder()
-        .type("about:blank")
-        .title("Validation Failed")
-        .status(HttpStatus.BAD_REQUEST.value())
-        .detail("Constraint validation failed")
-        .code("VALIDATION_ERROR")
-        .errors(fields)
-        .build();
+    Problem problem = new Problem();
+    problem.setType("about:blank");
+    problem.setTitle("Validation Failed");
+    problem.setStatus(HttpStatus.BAD_REQUEST.value());
+    problem.setDetail("Constraint validation failed");
+    problem.setCode("VALIDATION_ERROR");
+    problem.setErrors(fields);
 
-    return ResponseEntity.badRequest().body(problem);
+    return ResponseEntity
+      .badRequest()
+      .body(problem);
   }
 
   @ExceptionHandler(HttpMessageNotReadableException.class)
@@ -97,15 +108,17 @@ public class GlobalExceptionHandler {
    * @return the problem detail response
    */
   public ResponseEntity<Problem> handleHttpMessageNotReadable(HttpMessageNotReadableException ex) {
-    Problem problem = Problem.builder()
-        .type("about:blank")
-        .title("Malformed Request")
-        .status(HttpStatus.BAD_REQUEST.value())
-        .detail("Request body is malformed or missing")
-        .code("MALFORMED_REQUEST")
-        .build();
+    Problem problem = new Problem();
 
-    return ResponseEntity.badRequest().body(problem);
+    problem.setType("about:blank");
+    problem.setTitle("Malformed Request");
+    problem.setStatus(HttpStatus.BAD_REQUEST.value());
+    problem.setDetail("Request body is malformed or missing");
+    problem.setCode("MALFORMED_REQUEST");
+
+    return ResponseEntity
+      .badRequest()
+      .body(problem);
   }
 
   @ExceptionHandler(IllegalArgumentException.class)
@@ -116,15 +129,18 @@ public class GlobalExceptionHandler {
    * @return the problem detail response
    */
   public ResponseEntity<Problem> handleIllegalArgument(IllegalArgumentException ex) {
-    Problem problem = Problem.builder()
-        .type("about:blank")
-        .title("Bad Request")
-        .status(HttpStatus.BAD_REQUEST.value())
-        .detail(ex.getMessage())
-        .code("INVALID_ARGUMENT")
-        .build();
+    Problem problem = new Problem();
 
-    return ResponseEntity.badRequest().body(problem);
+    problem.setType("about:blank");
+    problem.setTitle("Bad Request");
+    problem.setStatus(HttpStatus.BAD_REQUEST.value());
+    problem.setDetail(ex.getMessage());
+    problem.setCode("INVALID_ARGUMENT");
+
+
+    return ResponseEntity
+      .badRequest()
+      .body(problem);
   }
 
   @ExceptionHandler(Exception.class)
@@ -137,15 +153,16 @@ public class GlobalExceptionHandler {
   public ResponseEntity<Problem> handleGeneric(Exception ex) {
     log.error("Unexpected error: {}", ex.getMessage(), ex);
 
-    Problem problem = Problem.builder()
-        .type("about:blank")
-        .title("Internal Server Error")
-        .status(HttpStatus.INTERNAL_SERVER_ERROR.value())
-        .detail("An unexpected error occurred")
-        .code("INTERNAL_ERROR")
-        .build();
+    Problem problem = new Problem();
+    problem.setType("about:blank");
+    problem.setTitle("Internal Server Error");
+    problem.setStatus(HttpStatus.INTERNAL_SERVER_ERROR.value());
+    problem.setDetail("An unexpected error occurred");
+    problem.setCode("INTERNAL_ERROR");
 
-    return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(problem);
+    return ResponseEntity
+      .status(HttpStatus.INTERNAL_SERVER_ERROR)
+      .body(problem);
   }
 
   /**
@@ -155,9 +172,9 @@ public class GlobalExceptionHandler {
    * @return the problem field
    */
   private ProblemField toProblemField(FieldError error) {
-    return ProblemField.builder()
-        .pointer(error.getField())
-        .detail(error.getDefaultMessage())
-        .build();
+    ProblemField problemField = new ProblemField();
+    problemField.setPointer(error.getField());
+    problemField.setDetail(error.getDefaultMessage());
+    return problemField;
   }
 }

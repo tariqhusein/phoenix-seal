@@ -6,7 +6,6 @@ import lombok.Data;
 
 /** One entry of a problem's {@code errors[]} array, present only for validation failures. */
 @Data
-@Builder
 @JsonPropertyOrder({"pointer", "code", "detail"})
 public class ProblemField {
 

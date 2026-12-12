@@ -11,7 +11,6 @@ import lombok.Data;
  * validation-failed.
  */
 @Data
-@Builder
 @JsonPropertyOrder({
   "type",
   "title",

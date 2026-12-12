@@ -46,7 +46,7 @@ public class GatewayProblemHandler implements WebExceptionHandler {
 
     List<ProblemField> errors = List.of();
 
-    Problem problem = Problem.builder().build();
+    Problem problem = new Problem();
     problem.setType("urn:phoenixseal:problem:" + code);
     problem.setTitle(HttpStatus.valueOf(status).getReasonPhrase());
     problem.setStatus(status);

@@ -187,7 +187,7 @@ class SecurityConfigCoverageTest {
   void writeProblem_writesProblemToResponse() throws Exception {
     securityConfig = new SecurityConfig();
 
-    Problem problem = Problem.builder().build();
+    Problem problem = new Problem();
     problem.setType("urn:test");
     problem.setTitle("Test");
     problem.setStatus(400);
@@ -214,7 +214,7 @@ class SecurityConfigCoverageTest {
   void writeProblem_withNullFields_handlesGracefully() throws Exception {
     securityConfig = new SecurityConfig();
 
-    Problem problem = Problem.builder().build();
+    Problem problem = new Problem();
     // Only set required fields
     problem.setType("urn:test");
     problem.setTitle("Test");

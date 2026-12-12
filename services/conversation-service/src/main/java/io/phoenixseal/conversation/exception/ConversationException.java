@@ -50,14 +50,13 @@ public class ConversationException extends RuntimeException {
    * @return the problem detail
    */
   public Problem toProblem() {
-    return Problem.builder()
-        .type("about:blank")
-        .title(status.getReasonPhrase())
-        .status(status.value())
-        .detail(getMessage())
-        .instance(null)
-        .code(code)
-        .build();
+    Problem problem = new Problem();
+    problem.setType("about:blank");
+    problem.setTitle(status.getReasonPhrase());
+    problem.setStatus(status.value());
+    problem.setDetail(getMessage());
+    problem.setCode(code);
+    return problem;
   }
 
   /**

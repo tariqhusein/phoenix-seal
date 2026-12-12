@@ -170,7 +170,7 @@ public class GlobalProblemHandler {
 
   private ResponseEntity<Problem> status(
       int status, String code, String detail, String instance, List<ProblemField> errors) {
-    Problem problem = Problem.builder().build();
+    Problem problem = new Problem();
     problem.setType("urn:phoenixseal:problem:" + code);
     problem.setTitle(TITLES.getOrDefault(code, "Error"));
     problem.setStatus(status);
@@ -185,7 +185,7 @@ public class GlobalProblemHandler {
   }
 
   private static ProblemField field(String pointer, String code, String detail) {
-    ProblemField f = ProblemField.builder().build();
+    ProblemField f = new ProblemField();
     f.setPointer(pointer);
     f.setCode(code);
     f.setDetail(detail);
