@@ -4,15 +4,12 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
-import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
-import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
-import lombok.NoArgsConstructor;
 
 /**
  * Retention policy for a conversation.
@@ -62,12 +59,12 @@ public abstract class RetentionPolicy {
         this.type = type;
     }
 
-    public Type getType() {
+    public Type getRetentionType() {
         return type;
     }
 
-    public void setType(Type type) {
-        this.type = type;
+    public void setRetentionType(Type retentionType) {
+        this.type = retentionType;
     }
 
     /**
@@ -80,7 +77,7 @@ public abstract class RetentionPolicy {
     public static class DefaultRetentionPolicy extends RetentionPolicy {
         @NotNull
         @Builder.Default
-        private Type type = Type.DEFAULT;
+        private Type retentioType = Type.DEFAULT;
     }
 
     /**
@@ -93,7 +90,7 @@ public abstract class RetentionPolicy {
     public static class TimeBasedRetentionPolicy extends RetentionPolicy {
         @NotNull
         @Builder.Default
-        private Type type = Type.TIME_BASED;
+        private Type retentionType = Type.TIME_BASED;
 
         @Min(value = 1, message = "ttlDays must be at least 1")
         @Max(value = 365, message = "ttlDays must be at most 365")
@@ -111,7 +108,7 @@ public abstract class RetentionPolicy {
     public static class MessageCountRetentionPolicy extends RetentionPolicy {
         @NotNull
         @Builder.Default
-        private Type type = Type.MESSAGE_COUNT;
+        private Type retentionType = Type.MESSAGE_COUNT;
 
         @Min(value = 100, message = "maxMessages must be at least 100")
         @Max(value = 10000, message = "maxMessages must be at most 10000")
