@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import io.phoenixseal.common.web.RequestRejectedException;
+import io.phoenixseal.contracts.event.EventEnvelope;
 import io.phoenixseal.contracts.event.MessageCreatedV1;
 import io.phoenixseal.contracts.message.Envelope;
 import io.phoenixseal.contracts.message.SendMessageRequest;
@@ -181,8 +182,7 @@ public class SendService {
       List<io.phoenixseal.contracts.message.Envelope> envelopes,
       String correlationId) {
     try {
-      io.phoenixseal.contracts.event.EventEnvelope<io.phoenixseal.contracts.event.MessageCreatedV1>
-          envelope = new io.phoenixseal.contracts.event.EventEnvelope<>();
+      EventEnvelope<MessageCreatedV1> envelope = EventEnvelope.<MessageCreatedV1>builder().build();
       envelope.setEventId(messageId.toString());
       envelope.setType("message.created");
       envelope.setVersion(1);
