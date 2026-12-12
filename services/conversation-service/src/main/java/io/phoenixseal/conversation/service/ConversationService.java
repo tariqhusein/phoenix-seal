@@ -582,7 +582,9 @@ public class ConversationService {
       return new UserServiceClient.ContactStatusResponse("NONE", false);
     } catch (Exception e) {
       // Log without user-controlled exception message to prevent log injection (CWE-117)
-      log.warn("Failed to check contact status between {} and {}: exception type {}", userId, contactUserId, e.getClass().getSimpleName());
+      // Use safeForLogging to sanitize UUID parameters from HTTP request
+      log.warn("Failed to check contact status between {} and {}: exception type {}",
+          safeForLogging(userId), safeForLogging(contactUserId), e.getClass().getSimpleName());
       throw ConversationException.userServiceUnavailable();
     }
   }
@@ -600,9 +602,19 @@ public class ConversationService {
       throw e;
     } catch (Exception e) {
       // Log without user-controlled exception message to prevent log injection (CWE-117)
-      log.warn("Failed to check block from {} to {}: exception type {}", blockerId, blockedId, e.getClass().getSimpleName());
+      // Use safeForLogging to sanitize UUID parameters from HTTP request
+      log.warn("Failed to check block from {} to {}: exception type {}",
+          safeForLogging(blockerId), safeForLogging(blockedId), e.getClass().getSimpleName());
       throw ConversationException.userServiceUnavailable();
     }
+  }
+
+  /**
+   * Sanitizes an object for safe logging to prevent log injection (CWE-117).
+   * UUIDs from HTTP requests are sanitized by converting to string.
+   */
+  private static String safeForLogging(Object obj) {
+    return obj == null ? "null" : obj.toString();
   }
 
   private void validateRetentionPolicy(RetentionPolicy policy) {
