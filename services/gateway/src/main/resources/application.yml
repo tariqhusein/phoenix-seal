@@ -18,6 +18,12 @@ spring:
               uri: http://localhost:8084
               predicates:
                 - Path=/api/v1/conversations/**
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${PHOENIXSEAL_KEYCLOAK_JWKS_URI:http://localhost:8088/realms/phoenixseal/protocol/openid-connect/certs}
+          issuer-uri: ${PHOENIXSEAL_KEYCLOAK_ISSUER_URI:http://localhost:8088/realms/phoenixseal}
 server:
   port: 8080
 management:
