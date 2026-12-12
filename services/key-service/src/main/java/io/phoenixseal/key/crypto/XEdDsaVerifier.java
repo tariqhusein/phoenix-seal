@@ -15,6 +15,7 @@ import org.springframework.stereotype.Component;
  * verification is the plain Ed25519 verification equation: the signature is over the 32 raw bytes
  * of signedPreKey.publicKey, and the public key A is the identityKey converted from Curve25519
  * Montgomery form to Edwards form.
+ *
  */
 @Component
 @SuppressWarnings("checkstyle:AbbreviationAsWordInName")
