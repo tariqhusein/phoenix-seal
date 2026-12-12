@@ -3,12 +3,94 @@ info:
   title: PhoenixSeal User Service API
   version: 0.1.0
   description: |
-    Phase 0 service shell. No endpoints are implemented yet.
-
-    This document exists so every service ships a versioned OpenAPI entry point. The `paths`
-    object is intentionally empty until the user API is designed; it must not be filled with
-    invented operations.
+    User identity and profile management.
+    Protected by gateway JWT validation; the authenticated user ID is provided via the trusted X-User-Id header.
 servers:
   - url: http://localhost:8082
     description: Local user service.
-paths: {}
+paths:
+  /api/v1/me:
+    get:
+      summary: Get current user ID
+      description: Returns the authenticated user's identifier
+      operationId: getCurrentUser
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Successfully retrieved user ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeResponse'
+        '401':
+          description: Unauthorized - missing or invalid token
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/me/profile:
+    get:
+      summary: Get current user profile (stub)
+      description: Returns 404 until Story 2.2 implements this
+      operationId: getCurrentUserProfile
+      security:
+        - bearerAuth: []
+      responses:
+        '404':
+          description: Not implemented yet
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Unauthorized - missing or invalid token
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Keycloak-issued access token. Validated by gateway.
+        Obtain via password grant (user) or client_credentials grant (service).
+  schemas:
+    MeResponse:
+      type: object
+      properties:
+        userId:
+          type: string
+          description: The authenticated user or service identifier (format: "user-id" or "service:client-id")
+          example: "user-123"
+      required:
+        - userId
+    Problem:
+      type: object
+      properties:
+        type:
+          type: string
+          format: uri
+          example: "urn:phoenixseal:problem:unauthorized"
+        title:
+          type: string
+          example: "Unauthorized"
+        status:
+          type: integer
+          format: int32
+          example: 401
+        detail:
+          type: string
+          example: "Authentication required"
+        instance:
+          type: string
+          example: "/api/v1/me"
+        code:
+          type: string
+          example: "UNAUTHENTICATED"
+        correlationId:
+          type: string
+          example: "550e8400-e29b-41d4-a716-446655440000"

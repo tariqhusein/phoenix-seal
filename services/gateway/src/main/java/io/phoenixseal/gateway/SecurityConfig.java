@@ -3,6 +3,8 @@ package io.phoenixseal.gateway;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.phoenixseal.common.security.UserContext;
 import io.phoenixseal.contracts.problem.Problem;
+import java.time.Duration;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -12,17 +14,21 @@ import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.core.AuthenticationException;
-import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtException;
+import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
+import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
+import org.springframework.security.oauth2.jwt.NimbusReactiveJwtDecoder;
 import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
-import org.springframework.security.oauth2.jwt.ReactiveJwtDecoders;
 import org.springframework.security.web.server.SecurityWebFilterChain;
 import org.springframework.security.web.server.context.WebSessionServerSecurityContextRepository;
 import org.springframework.web.server.ServerWebExchange;
@@ -58,14 +64,29 @@ public class SecurityConfig {
       + "http://localhost:8088/realms/phoenixseal}}")
   private String issuerUri;
 
+  @Value("${phoenixseal.keycloak.clock-skew-seconds:60}")
+  private long clockSkewSeconds;
+
   /**
-   * Creates a reactive JWT decoder from the Keycloak issuer URI.
+   * Creates a reactive JWT decoder that verifies the signature against the realm's JWKS and
+   * validates the issuer and expiry claims. Clock skew is configurable so deployments can
+   * tolerate small clock differences between the gateway and the identity provider.
    *
    * @return the reactive JWT decoder
    */
   @Bean
   public ReactiveJwtDecoder reactiveJwtDecoder() {
-    return ReactiveJwtDecoders.fromOidcIssuerLocation(issuerUri);
+    NimbusReactiveJwtDecoder decoder = NimbusReactiveJwtDecoder.withJwkSetUri(jwksUri).build();
+    decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+        new JwtTimestampValidator(Duration.ofSeconds(clockSkewSeconds)),
+        new JwtIssuerValidator(issuerUri)));
+    // Failures while fetching the signing keys surface as IllegalStateException, while the
+    // security filter chain only routes AuthenticationException failures to the entry point.
+    // Wrapping them in BadCredentialsException keeps the original cause chain so the entry
+    // point can classify the failure instead of letting it escape as a generic 500.
+    return token -> decoder.decode(token)
+        .onErrorMap(error -> !(error instanceof AuthenticationException),
+            error -> new BadCredentialsException("Token validation failed", error));
   }
 
   /**
@@ -142,46 +163,28 @@ public class SecurityConfig {
     problem.setInstance(exchange.getRequest().getPath().value());
     problem.setCorrelationId(UserContext.getCorrelationId());
 
-    // Determine specific error code based on exception type
-    String code = "UNAUTHENTICATED";
-    String detail = "Authentication required";
-    Integer retryAfter = null;
+    boolean jwtFailure = hasCause(ex, JwtException.class);
+    boolean providerUnavailable = hasCause(ex, java.io.IOException.class);
+    boolean expired = jwtFailure && causeMessagesContain(ex, "expired");
 
-    Throwable cause = ex.getCause();
-    while (cause != null) {
-      if (cause instanceof BadJwtException badJwt) {
-        String message = badJwt.getMessage();
-        if (message != null && message.toLowerCase().contains("expired")) {
-          code = "TOKEN_EXPIRED";
-          detail = "Access token expired";
-          retryAfter = 60; // seconds until token typically expires
-        } else {
-          code = "INVALID_TOKEN";
-          detail = "Invalid token";
-        }
-        break;
-      } else if (cause instanceof JwtException) {
-        // Check if it's a connection/IO error (Keycloak down)
-        Throwable rootCause = cause.getCause();
-        while (rootCause != null) {
-          if (rootCause instanceof java.io.IOException
-              || rootCause instanceof java.net.ConnectException
-              || rootCause instanceof java.net.SocketTimeoutException) {
-            response.setStatusCode(HttpStatus.SERVICE_UNAVAILABLE);
-            problem.setStatus(503);
-            code = "IDENTITY_PROVIDER_DOWN";
-            detail = "Identity provider temporarily unavailable";
-            break;
-          }
-          rootCause = rootCause.getCause();
-        }
-        if (!code.equals("IDENTITY_PROVIDER_DOWN")) {
-          code = "INVALID_TOKEN";
-          detail = "Invalid token";
-        }
-        break;
-      }
-      cause = cause.getCause();
+    String code;
+    String detail;
+    Integer retryAfter = null;
+    if (providerUnavailable) {
+      response.setStatusCode(HttpStatus.SERVICE_UNAVAILABLE);
+      problem.setStatus(503);
+      code = "IDENTITY_PROVIDER_DOWN";
+      detail = "Identity provider temporarily unavailable";
+    } else if (expired) {
+      code = "TOKEN_EXPIRED";
+      detail = "Access token expired";
+      retryAfter = 60; // seconds until the client should retry with a refreshed token
+    } else if (jwtFailure) {
+      code = "INVALID_TOKEN";
+      detail = "Invalid token";
+    } else {
+      code = "UNAUTHENTICATED";
+      detail = "Authentication required";
     }
 
     problem.setCode(code);
@@ -232,43 +235,72 @@ public class SecurityConfig {
   }
 
   /**
+   * Returns whether the exception chain contains an instance of the given type.
+   *
+   * @param throwable the exception to inspect
+   * @param type the type to look for
+   * @return true when the type appears anywhere in the cause chain
+   */
+  private static boolean hasCause(Throwable throwable, Class<? extends Throwable> type) {
+    for (Throwable current = throwable; current != null; current = current.getCause()) {
+      if (type.isInstance(current)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Returns whether any message in the exception chain contains the given fragment.
+   *
+   * @param throwable the exception to inspect
+   * @param fragment the case-insensitive fragment to look for
+   * @return true when a message contains the fragment
+   */
+  private static boolean causeMessagesContain(Throwable throwable, String fragment) {
+    for (Throwable current = throwable; current != null; current = current.getCause()) {
+      String message = current.getMessage();
+      if (message != null && message.toLowerCase(java.util.Locale.ROOT).contains(fragment)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
    * Filter that extracts the authenticated user ID from the SecurityContext
    * and sets the X-User-Id header for downstream services.
-   * Runs after Spring Security authentication.
+   * Runs after Spring Security authentication (the security chain itself is ordered at -100),
+   * so the principal is already populated when this filter reads it.
    */
   @Bean
-  @Order(Ordered.HIGHEST_PRECEDENCE + 100)
+  @Order(0)
   public WebFilter userIdHeaderFilter() {
-    return (exchange, chain) -> {
-      // Strip any incoming X-User-Id header to prevent header injection
-      // Use try-catch to handle immutable headers (e.g., in tests)
-      try {
-        exchange.getRequest().getHeaders().remove(X_USER_ID_HEADER);
-      } catch (UnsupportedOperationException ignored) {
-        // Headers are immutable (e.g., in tests), continue without stripping
-      }
+    return (exchange, chain) -> exchange.getPrincipal()
+        .flatMap(principal -> {
+          String principalName = principal.getName(); // Format: "service:userId" or "userId"
 
-      return exchange.getPrincipal()
-          .flatMap(principal -> {
-            String principalName = principal.getName(); // Format: "service:userId" or "userId"
+          String incomingCorrelationId = exchange.getRequest().getHeaders()
+              .getFirst(X_CORRELATION_ID_HEADER);
+          String forwardedCorrelationId = incomingCorrelationId == null
+              || incomingCorrelationId.isBlank()
+              ? UUID.randomUUID().toString()
+              : incomingCorrelationId;
 
-            // Set UserContext for gateway's own use
-            String correlationId = exchange.getRequest().getHeaders()
-                .getFirst(X_CORRELATION_ID_HEADER);
-            if (correlationId == null || correlationId.isBlank()) {
-              correlationId = java.util.UUID.randomUUID().toString();
-            }
-            UserContext.set(principalName, correlationId);
+          // Set UserContext for gateway's own use
+          UserContext.set(principalName, forwardedCorrelationId);
 
-            // Add X-User-Id header for downstream services
-            var mutatedRequest = exchange.getRequest().mutate()
-                .header(X_USER_ID_HEADER, principalName)
-                .header(X_CORRELATION_ID_HEADER, correlationId)
-                .build();
-            return chain.filter(exchange.mutate().request(mutatedRequest).build());
-          })
-          .switchIfEmpty(chain.filter(exchange))
-          .doFinally(signal -> UserContext.clear());
-    };
+          // Replace, never append: a caller-supplied X-User-Id must not survive validation.
+          ServerHttpRequest mutatedRequest = exchange.getRequest().mutate()
+              .headers(headers -> {
+                headers.remove(X_USER_ID_HEADER);
+                headers.set(X_USER_ID_HEADER, principalName);
+                headers.set(X_CORRELATION_ID_HEADER, forwardedCorrelationId);
+              })
+              .build();
+          return chain.filter(exchange.mutate().request(mutatedRequest).build());
+        })
+        .switchIfEmpty(chain.filter(exchange))
+        .doFinally(signal -> UserContext.clear());
   }
 }
