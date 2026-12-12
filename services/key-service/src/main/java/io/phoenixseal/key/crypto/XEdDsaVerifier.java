@@ -98,7 +98,7 @@ public class XEdDsaVerifier {
   }
 
   private static RequestRejectedException rejected(String field, String detail) {
-    ProblemField pf = new ProblemField();
+    ProblemField pf = ProblemField.builder().build();
     pf.setPointer("/" + field);
     pf.setCode("invalid-format");
     pf.setDetail(detail);

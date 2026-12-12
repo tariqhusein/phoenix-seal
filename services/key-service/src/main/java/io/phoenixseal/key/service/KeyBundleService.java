@@ -248,7 +248,7 @@ public class KeyBundleService {
   }
 
   private static ProblemField field(String pointer, String code, String detail) {
-    ProblemField f = new ProblemField();
+    ProblemField f = ProblemField.builder().build();
     f.setPointer(pointer);
     f.setCode(code);
     f.setDetail(detail);

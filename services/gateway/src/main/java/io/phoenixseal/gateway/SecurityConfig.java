@@ -135,7 +135,7 @@ public class SecurityConfig {
     response.getHeaders().setContentType(
         MediaType.parseMediaType("application/problem+json"));
 
-    Problem problem = new Problem();
+    Problem problem = Problem.builder().build();
     problem.setType("urn:phoenixseal:problem:unauthorized");
     problem.setTitle("Unauthorized");
     problem.setStatus(401);
@@ -209,7 +209,7 @@ public class SecurityConfig {
     response.getHeaders().setContentType(
         MediaType.parseMediaType("application/problem+json"));
 
-    Problem problem = new Problem();
+    Problem problem = Problem.builder().build();
     problem.setType("urn:phoenixseal:problem:forbidden");
     problem.setTitle("Forbidden");
     problem.setStatus(403);

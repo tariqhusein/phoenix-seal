@@ -86,7 +86,7 @@ public class SharedSecretJwtAuthenticationFilter extends OncePerRequestFilter {
   private void writeUnauthorized(
       HttpServletRequest request, HttpServletResponse response, String detail, String correlationId)
       throws IOException {
-    Problem problem = new Problem();
+    Problem problem = Problem.builder().build();
     problem.setType("urn:phoenixseal:problem:unauthorized");
     problem.setTitle("Unauthorized");
     problem.setStatus(401);
