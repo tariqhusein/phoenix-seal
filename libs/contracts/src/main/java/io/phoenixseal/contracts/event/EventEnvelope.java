@@ -1,6 +1,7 @@
 package io.phoenixseal.contracts.event;
 
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
+import lombok.Builder;
 import lombok.Data;
 
 /**
@@ -8,6 +9,7 @@ import lombok.Data;
  * name {@code <entity>.<action>.v<version>}, which is also the topic name.
  */
 @Data
+@Builder
 @JsonPropertyOrder({
   "eventId",
   "type",

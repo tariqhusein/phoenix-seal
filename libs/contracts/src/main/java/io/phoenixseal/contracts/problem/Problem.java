@@ -3,6 +3,7 @@ package io.phoenixseal.contracts.problem;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import java.util.List;
+import lombok.Builder;
 import lombok.Data;
 
 /**
@@ -10,6 +11,7 @@ import lombok.Data;
  * validation-failed.
  */
 @Data
+@Builder
 @JsonPropertyOrder({
   "type",
   "title",
