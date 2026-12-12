@@ -15,6 +15,56 @@ Local dependencies for PhoenixSeal development.
 | MinIO API | `http://localhost:9000` | S3-compatible object storage |
 | MinIO Console | `http://localhost:9001` | `minioadmin/minioadmin` (dev default) |
 
+## Keycloak Configuration
+
+Keycloak runs with a pre-configured realm (`phoenixseal`) imported from `keycloak/realm-export.json` on startup.
+
+### Realm Details
+- **Realm**: `phoenixseal`
+- **Admin Console**: `http://localhost:8088/admin` (admin/admin)
+- **Token Endpoint**: `http://localhost:8088/realms/phoenixseal/protocol/openid-connect/token`
+- **JWKS Endpoint**: `http://localhost:8088/realms/phoenixseal/protocol/openid-connect/certs`
+- **Issuer URI**: `http://localhost:8088/realms/phoenixseal`
+
+### Clients
+| Client ID | Type | Purpose | Secret (dev) |
+|---|---|---|---|
+| `phoenixseal-gateway` | Confidential | Gateway token validation, user login | `gateway-secret-change-in-production` |
+| `user-service` | Confidential (service account) | Service-to-service calls | `user-service-secret-change-in-production` |
+| `conversation-service` | Confidential (service account) | Service-to-service calls | `conversation-service-secret-change-in-production` |
+| `message-service` | Confidential (service account) | Service-to-service calls | `message-service-secret-change-in-production` |
+| `notification-service` | Confidential (service account) | Service-to-service calls | `notification-service-secret-change-in-production` |
+| `presence-service` | Confidential (service account) | Service-to-service calls | `presence-service-secret-change-in-production` |
+
+### Roles
+- `user` — Default role for end users
+- `service` — Role for service-to-service clients (assigned to service accounts)
+
+### Test User
+- **Username**: `alice`
+- **Password**: `password`
+- **Roles**: `user`, `offline_access`
+
+### Obtaining a User Token (Password Grant)
+```bash
+curl -X POST http://localhost:8088/realms/phoenixseal/protocol/openid-connect/token \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  -d "grant_type=password" \
+  -d "client_id=phoenixseal-gateway" \
+  -d "client_secret=gateway-secret-change-in-production" \
+  -d "username=alice" \
+  -d "password=password"
+```
+
+### Obtaining a Service Token (Client Credentials Grant)
+```bash
+curl -X POST http://localhost:8088/realms/phoenixseal/protocol/openid-connect/token \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  -d "grant_type=client_credentials" \
+  -d "client_id=user-service" \
+  -d "client_secret=user-service-secret-change-in-production"
+```
+
 ## Prerequisites
 
 - Podman Desktop / Podman CLI installed
@@ -49,3 +99,4 @@ podman compose -f infra/compose/docker-compose.yml down -v
 - `initdb` scripts run only on first Postgres volume initialization.
 - If ports conflict, update `infra/compose/.env`.
 - Redpanda is used as a Kafka-compatible broker for local development.
+- Keycloak realm is imported on first startup; subsequent startups use the persisted database.
