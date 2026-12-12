@@ -581,7 +581,8 @@ public class ConversationService {
       // If contact doesn't exist, treat as NONE status
       return new UserServiceClient.ContactStatusResponse("NONE", false);
     } catch (Exception e) {
-      log.warn("Failed to check contact status between {} and {}: {}", userId, contactUserId, e.getMessage());
+      // Log without user-controlled exception message to prevent log injection (CWE-117)
+      log.warn("Failed to check contact status between {} and {}: exception type {}", userId, contactUserId, e.getClass().getSimpleName());
       throw ConversationException.userServiceUnavailable();
     }
   }
@@ -598,7 +599,8 @@ public class ConversationService {
     } catch (ConversationException e) {
       throw e;
     } catch (Exception e) {
-      log.warn("Failed to check block from {} to {}: {}", blockerId, blockedId, e.getMessage());
+      // Log without user-controlled exception message to prevent log injection (CWE-117)
+      log.warn("Failed to check block from {} to {}: exception type {}", blockerId, blockedId, e.getClass().getSimpleName());
       throw ConversationException.userServiceUnavailable();
     }
   }
