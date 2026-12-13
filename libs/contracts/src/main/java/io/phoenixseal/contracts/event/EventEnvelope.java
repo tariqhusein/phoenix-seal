@@ -3,6 +3,7 @@ package io.phoenixseal.contracts.event;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import lombok.Builder;
 import lombok.Data;
+import lombok.NoArgsConstructor;
 
 /**
  * Canonical event envelope (ADR-0002 &#167;8.2): {@code type} + {@code version} form the canonical
@@ -10,6 +11,7 @@ import lombok.Data;
  */
 @Data
 @Builder
+@NoArgsConstructor
 @JsonPropertyOrder({
   "eventId",
   "type",
