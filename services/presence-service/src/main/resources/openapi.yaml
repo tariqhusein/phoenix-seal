@@ -3,12 +3,260 @@ info:
   title: PhoenixSeal Presence Service API
   version: 0.1.0
   description: |
-    Phase 0 service shell. No endpoints are implemented yet.
-
-    This document exists so every service ships a versioned OpenAPI entry point. The `paths`
-    object is intentionally empty until the presence API is designed; it must not be filled
-    with invented operations.
+    Device heartbeat and user presence API.
+    
+    All endpoints require JWT authentication via the Gateway.
+    The authenticated user ID is provided via the `X-User-Id` header.
 servers:
-  - url: http://localhost:8086
-    description: Local presence service.
-paths: {}
+  - url: http://localhost:8083
+    description: Local presence service (direct)
+  - url: http://localhost:8080
+    description: Via Gateway
+paths:
+  /devices/{deviceId}/heartbeat:
+    put:
+      summary: Device heartbeat
+      description: |
+        Updates the device's heartbeat timestamp and TTL.
+        Returns 204 on success.
+        TTL defaults to 60 seconds, maximum 300 seconds.
+      operationId: deviceHeartbeat
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Device ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HeartbeatRequest'
+      responses:
+        '204':
+          description: Heartbeat accepted
+        '400':
+          description: Invalid TTL (INVALID_TTL)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: Device not owned by user (NOT_DEVICE_OWNER)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Device not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+  /users/{userId}/presence:
+    get:
+      summary: Get user presence
+      description: |
+        Returns the derived presence for a user.
+        Only visible to the user themselves or ACCEPTED contacts.
+        Returns 404 for blocked users, pending contacts, or non-contacts (no info leak).
+      operationId: getUserPresence
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Target user ID
+      responses:
+        '200':
+          description: Presence retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PresenceResponse'
+        '404':
+          description: User not found or not visible (no info leak)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+  /contacts/presence:
+    get:
+      summary: List contacts presence
+      description: |
+        Returns paginated presence for all ACCEPTED contacts.
+        Used for chat list online indicators.
+      operationId: getContactsPresence
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+          description: Page number (0-based)
+        - name: size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+          description: Page size
+      responses:
+        '200':
+          description: Contacts presence retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContactsPresenceResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    HeartbeatRequest:
+      type: object
+      properties:
+        ttlSeconds:
+          type: integer
+          minimum: 1
+          maximum: 300
+          default: 60
+          description: TTL in seconds (default 60, max 300)
+      additionalProperties: false
+
+    PresenceResponse:
+      type: object
+      properties:
+        userId:
+          type: string
+          format: uuid
+          description: User ID
+        presence:
+          type: string
+          enum: [ONLINE, OFFLINE]
+          description: Current presence state
+        lastSeenAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Last seen timestamp (only present when OFFLINE)
+      required:
+        - userId
+        - presence
+      additionalProperties: false
+
+    ContactsPresenceResponse:
+      type: object
+      properties:
+        presence:
+          type: array
+          items:
+            $ref: '#/components/schemas/PresenceResponse'
+          description: List of contact presence
+        page:
+          type: integer
+          description: Current page number
+        size:
+          type: integer
+          description: Page size
+        totalElements:
+          type: integer
+          format: int64
+          description: Total number of elements
+        totalPages:
+          type: integer
+          description: Total number of pages
+        hasNext:
+          type: boolean
+          description: Whether there is a next page
+      required:
+        - presence
+        - page
+        - size
+        - totalElements
+        - totalPages
+        - hasNext
+      additionalProperties: false
+
+    Problem:
+      type: object
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+        correlationId:
+          type: string
+          format: uuid
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProblemField'
+      required:
+        - type
+        - title
+        - status
+        - detail
+        - instance
+        - code
+
+    ProblemField:
+      type: object
+      properties:
+        pointer:
+          type: string
+        code:
+          type: string
+        detail:
+          type: string
+      required:
+        - pointer
+        - code
+        - detail
+      additionalProperties: false

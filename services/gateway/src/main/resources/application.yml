@@ -6,6 +6,10 @@ spring:
       server:
         webflux:
           routes:
+            - id: presence-service
+              uri: "${phoenixseal.routes.presence-service-uri:http://localhost:8083}"
+              predicates:
+                - Path=/api/v1/devices/**,/api/v1/users/{userId}/presence,/api/v1/contacts/presence
             - id: key-service
               uri: http://localhost:8081
               predicates:
@@ -46,3 +50,4 @@ phoenixseal:
     clock-skew-seconds: ${PHOENIXSEAL_KEYCLOAK_CLOCK_SKEW_SECONDS:60}
   routes:
     user-service-uri: ${PHOENIXSEAL_USER_SERVICE_URI:http://localhost:8082}
+    presence-service-uri: ${PHOENIXSEAL_PRESENCE_SERVICE_URI:http://localhost:8083}
