@@ -1,9 +1,11 @@
 package io.phoenixseal.message.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.phoenixseal.contracts.event.EventEnvelope;
 import io.phoenixseal.message.domain.Outbox;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.header.Header;
@@ -48,6 +50,28 @@ public class OutboxRelay {
     this.jdbc = jdbc;
     this.kafkaTemplate = kafkaTemplate;
     this.objectMapper = objectMapper;
+  }
+
+  /**
+   * Inserts a message.status.v1 event into the outbox.
+   */
+  public void insert(EventEnvelope<?> envelope, String headersJson) {
+    try {
+      String payload = objectMapper.writeValueAsString(envelope);
+      jdbc.update(
+          "INSERT INTO outbox (event_id, event_type, version, aggregate_id, "
+              + "partition_key, payload, headers, created_at, next_attempt_at) "
+              + "VALUES (?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, now(), now())",
+          UUID.fromString(envelope.getEventId()),
+          envelope.getType(),
+          envelope.getVersion(),
+          UUID.fromString(envelope.getConversationId()),
+          envelope.getConversationId(),
+          payload,
+          headersJson);
+    } catch (Exception e) {
+      throw new RuntimeException("Failed to insert outbox event", e);
+    }
   }
 
   /**
@@ -105,8 +129,8 @@ public class OutboxRelay {
       headers.add(new RecordHeader("correlationId", correlationId.getBytes()));
     }
 
-    ProducerRecord<String, String> record =
-        new ProducerRecord<>("message.created.v1", null, key, value, headers);
+    ProducerRecord<String, String> record = new ProducerRecord<>(
+        "message.created.v1", null, key, value, headers);
 
     SendResult<String, String> result = kafkaTemplate.send(record).join();
 
