@@ -250,8 +250,7 @@ public class ReceiptService {
     payload.setDeviceStatuses(deviceStatuses);
 
     try {
-      EventEnvelope<MessageStatusV1> envelope = EventEnvelope.<MessageStatusV1>builder()
-          .build();
+      EventEnvelope<MessageStatusV1> envelope = EventEnvelope.of(payload);
       envelope.setEventId(java.util.UUID.randomUUID().toString());
       envelope.setType("message.status");
       envelope.setVersion(1);
@@ -259,7 +258,6 @@ public class ReceiptService {
       envelope.setProducer("message-service");
       envelope.setCorrelationId(correlationId);
       envelope.setConversationId(triggerReceipt.getConversationId().toString());
-      envelope.setPayload(payload);
 
       String headers = objectMapper.writeValueAsString(Map.of("correlationId", correlationId));
       outbox.insert(envelope, headers);

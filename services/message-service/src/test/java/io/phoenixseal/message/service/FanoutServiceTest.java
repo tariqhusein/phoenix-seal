@@ -59,7 +59,7 @@ class FanoutServiceTest {
   }
 
   private EventEnvelope<MessageCreatedV1> createEventEnvelope(List<String> recipientDeviceIds) {
-    EventEnvelope<MessageCreatedV1> envelope = EventEnvelope.<MessageCreatedV1>builder().build();
+    EventEnvelope<MessageCreatedV1> envelope = new EventEnvelope<>();
     envelope.setEventId(MESSAGE_ID);
     envelope.setType("message.created");
     envelope.setVersion(1);

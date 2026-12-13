@@ -1,6 +1,7 @@
 package io.phoenixseal.contracts.event;
 
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
+import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -12,6 +13,7 @@ import lombok.NoArgsConstructor;
 @Data
 @Builder
 @NoArgsConstructor
+@AllArgsConstructor
 @JsonPropertyOrder({
   "eventId",
   "type",
@@ -39,4 +41,18 @@ public class EventEnvelope<T> {
   private String conversationId;
 
   private T payload;
+
+  /**
+   * Creates a new EventEnvelope with the given payload.
+   * This static factory method works around Lombok's generic builder limitations.
+   *
+   * @param <T> the payload type
+   * @param payload the payload to wrap
+   * @return a new EventEnvelope instance
+   */
+  public static <T> EventEnvelope<T> of(T payload) {
+    EventEnvelope<T> envelope = new EventEnvelope<>();
+    envelope.setPayload(payload);
+    return envelope;
+  }
 }

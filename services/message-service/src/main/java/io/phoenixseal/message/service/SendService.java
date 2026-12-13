@@ -182,15 +182,6 @@ public class SendService {
       List<io.phoenixseal.contracts.message.Envelope> envelopes,
       String correlationId) {
     try {
-      EventEnvelope<MessageCreatedV1> envelope = EventEnvelope.<MessageCreatedV1>builder().build();
-      envelope.setEventId(messageId.toString());
-      envelope.setType("message.created");
-      envelope.setVersion(1);
-      envelope.setOccurredAt(format(createdAt));
-      envelope.setProducer("message-service");
-      envelope.setCorrelationId(correlationId);
-      envelope.setConversationId(conversationId.toString());
-
       MessageCreatedV1 payload = new MessageCreatedV1();
       payload.setMessageId(messageId.toString());
       payload.setSeq(seq);
@@ -205,7 +196,15 @@ public class SendService {
               .distinct()
               .sorted()
               .collect(Collectors.toList()));
-      envelope.setPayload(payload);
+
+      EventEnvelope<MessageCreatedV1> envelope = EventEnvelope.of(payload);
+      envelope.setEventId(messageId.toString());
+      envelope.setType("message.created");
+      envelope.setVersion(1);
+      envelope.setOccurredAt(format(createdAt));
+      envelope.setProducer("message-service");
+      envelope.setCorrelationId(correlationId);
+      envelope.setConversationId(conversationId.toString());
 
       String headers;
       try {
