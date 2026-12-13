@@ -1,6 +1,7 @@
 package io.phoenixseal.message;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -9,6 +10,7 @@ import io.phoenixseal.contracts.event.MessageCreatedV1;
 import io.phoenixseal.contracts.message.Envelope;
 import io.phoenixseal.contracts.message.MessagePage;
 import io.phoenixseal.contracts.message.MessageView;
+import io.phoenixseal.contracts.message.RetentionRunResult;
 import io.phoenixseal.contracts.message.SendMessageRequest;
 import io.phoenixseal.contracts.message.SendMessageResponse;
 import io.phoenixseal.contracts.problem.Problem;
@@ -22,12 +24,14 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
@@ -40,6 +44,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.postgresql.Driver;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.jdbc.DataSourceBuilder;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
@@ -47,6 +52,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -269,6 +275,10 @@ class MessageServiceIntegrationTest {
 
   @LocalServerPort private int port;
 
+  @Autowired private KafkaTemplate<String, String> kafkaTemplate;
+
+  @Autowired private io.phoenixseal.message.service.RetentionChunkWriter retentionChunkWriter;
+
   private final HttpClient http = HttpClient.newHttpClient();
   private final ObjectMapper mapper = new ObjectMapper();
   private final JdbcTemplate jdbc;
@@ -295,6 +305,7 @@ class MessageServiceIntegrationTest {
     jdbc.execute("DELETE FROM outbox");
     jdbc.execute("DELETE FROM messages");
     jdbc.execute("DELETE FROM conversation_sequences");
+    jdbc.execute("DELETE FROM conversation_retention_policy");
     jdbc.execute("DELETE FROM conversation_member_ref");
     jdbc.execute("DELETE FROM conversation_ref");
     jdbc.update(
@@ -319,6 +330,10 @@ class MessageServiceIntegrationTest {
   // Dev seed conversation and members (see DevSeedData). USER_11 owns DEVICE_111 and
   // DEVICE_112; USER_21 owns DEVICE_211. Both users are members of CONVERSATION.
   private static final UUID CONVERSATION = UUID.fromString("00000000-0000-4000-8000-000000000001");
+  private static final UUID CONVERSATION_2 =
+      UUID.fromString("00000000-0000-4000-8000-000000000002");
+  private static final UUID CONVERSATION_3 =
+      UUID.fromString("00000000-0000-4000-8000-000000000003");
   private static final UUID USER_11 = UUID.fromString("00000000-0000-4000-8000-000000000011");
   private static final UUID DEVICE_111 = UUID.fromString("00000000-0000-4000-8000-000000000111");
   private static final UUID DEVICE_112 = UUID.fromString("00000000-0000-4000-8000-000000000112");
@@ -442,6 +457,142 @@ class MessageServiceIntegrationTest {
 
   private long outboxCount() throws Exception {
     return jdbc.queryForObject("SELECT COUNT(*) FROM outbox", Long.class);
+  }
+
+  private void ensureConversation(UUID conversationId) {
+    jdbc.update(
+        "INSERT INTO conversation_ref (conversation_id, created_at) VALUES (?, now()) "
+            + "ON CONFLICT (conversation_id) DO NOTHING",
+        conversationId);
+    jdbc.update(
+        "INSERT INTO conversation_member_ref (conversation_id, user_id) VALUES (?, ?), (?, ?) "
+            + "ON CONFLICT (conversation_id, user_id) DO NOTHING",
+        conversationId,
+        USER_11,
+        conversationId,
+        USER_21);
+    jdbc.update(
+        "INSERT INTO conversation_sequences (conversation_id, last_seq) VALUES (?, 0) "
+            + "ON CONFLICT (conversation_id) DO NOTHING",
+        conversationId);
+  }
+
+  private UUID insertStoredMessage(
+      UUID conversationId,
+      long seq,
+      Instant createdAt,
+      String retentionType,
+      Integer ttlDays,
+      Integer maxMessages,
+      Instant policyFrom) {
+    UUID messageId = UUID.randomUUID();
+    String envelopes =
+        "[{\"recipientDeviceId\":\""
+            + DEVICE_211
+            + "\",\"ciphertext\":\"Y2lwaGVy\",\"keyMetadata\":{\"scheme\":\"signal-v1\"}}]";
+    jdbc.update(
+        connection -> {
+          java.sql.PreparedStatement ps =
+              connection.prepareStatement(
+                  "INSERT INTO messages (message_id, conversation_id, seq, sender_user_id,"
+                      + " sender_device_id, client_message_id, content_type, envelopes,"
+                      + " request_hash, created_at, retention_type, retention_ttl_days,"
+                      + " retention_max_messages, retention_policy_from)"
+                      + " VALUES (?, ?, ?, ?, ?, ?, 'CIPHERTEXT', ?::jsonb, ?, ?, ?, ?, ?, ?)");
+          ps.setObject(1, messageId);
+          ps.setObject(2, conversationId);
+          ps.setLong(3, seq);
+          ps.setObject(4, USER_11);
+          ps.setObject(5, DEVICE_111);
+          ps.setString(6, "ret-" + UUID.randomUUID());
+          ps.setString(7, envelopes);
+          ps.setString(8, "a".repeat(64));
+          ps.setTimestamp(9, java.sql.Timestamp.from(createdAt));
+          ps.setString(10, retentionType);
+          setNullableInt(ps, 11, ttlDays);
+          setNullableInt(ps, 12, maxMessages);
+          if (policyFrom == null) {
+            ps.setNull(13, java.sql.Types.TIMESTAMP);
+          } else {
+            ps.setTimestamp(13, java.sql.Timestamp.from(policyFrom));
+          }
+          return ps;
+        });
+    return messageId;
+  }
+
+  private static void setNullableInt(
+      java.sql.PreparedStatement statement, int index, Integer value) throws java.sql.SQLException {
+    if (value == null) {
+      statement.setNull(index, java.sql.Types.INTEGER);
+    } else {
+      statement.setInt(index, value);
+    }
+  }
+
+  private void upsertProjection(UUID conversationId, String type, Integer ttlDays, Integer max) {
+    jdbc.update(
+        connection -> {
+          java.sql.PreparedStatement ps =
+              connection.prepareStatement(
+                  "INSERT INTO conversation_retention_policy (conversation_id, retention_type,"
+                      + " retention_ttl_days, retention_max_messages, policy_from, updated_at)"
+                      + " VALUES (?, ?, ?, ?, now(), now())"
+                      + " ON CONFLICT (conversation_id) DO UPDATE SET"
+                      + " retention_type = EXCLUDED.retention_type,"
+                      + " retention_ttl_days = EXCLUDED.retention_ttl_days,"
+                      + " retention_max_messages = EXCLUDED.retention_max_messages,"
+                      + " updated_at = now()");
+          ps.setObject(1, conversationId);
+          ps.setString(2, type);
+          setNullableInt(ps, 3, ttlDays);
+          setNullableInt(ps, 4, max);
+          return ps;
+        });
+  }
+
+  private Response runRetentionInternal(UUID conversationId) throws Exception {
+    String body =
+        conversationId == null ? "{}" : "{\"conversationId\":\"" + conversationId + "\"}";
+    HttpRequest request =
+        HttpRequest.newBuilder()
+            .uri(URI.create("http://localhost:" + port + "/internal/retention/run"))
+            .header("Content-Type", "application/json")
+            .header("X-Internal-Requester", "retention-worker")
+            .header("X-Correlation-ID", "0123456789abcdef0123456789abcdef")
+            .POST(HttpRequest.BodyPublishers.ofString(body))
+            .build();
+    HttpResponse<String> response =
+        http.send(request, HttpResponse.BodyHandlers.ofString());
+    return new Response(response.statusCode(), response.body(), response.headers().map());
+  }
+
+  private RetentionRunResult parseRun(Response response) throws Exception {
+    return mapper.readValue(response.body, RetentionRunResult.class);
+  }
+
+  private List<Long> remainingSeqs(UUID conversationId) {
+    return jdbc.queryForList(
+        "SELECT seq FROM messages WHERE conversation_id = ? ORDER BY seq",
+        Long.class,
+        conversationId);
+  }
+
+  private List<JsonNode> deletedPayloads() throws Exception {
+    List<String> payloads =
+        jdbc.queryForList(
+            "SELECT payload::text FROM outbox WHERE event_type = 'message.deleted' ORDER BY id",
+            String.class);
+    List<JsonNode> parsed = new ArrayList<>();
+    for (String payload : payloads) {
+      parsed.add(mapper.readTree(payload));
+    }
+    return parsed;
+  }
+
+  private long deletedOutboxCount() throws Exception {
+    return jdbc.queryForObject(
+        "SELECT COUNT(*) FROM outbox WHERE event_type = 'message.deleted'", Long.class);
   }
 
   @Test
@@ -677,6 +828,359 @@ class MessageServiceIntegrationTest {
     HttpResponse<String> notMemberResponse =
         http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     assertThat(notMemberResponse.statusCode()).isEqualTo(403);
+  }
+
+  @Test
+  void retentionTimeBasedExpiredIsDeletedOnceAndReRunIsNoOp() throws Exception {
+    insertStoredMessage(
+        CONVERSATION, 100L, Instant.now().minus(Duration.ofDays(8)), "TIME_BASED", 7, null, null);
+    insertStoredMessage(
+        CONVERSATION, 101L, Instant.now().minus(Duration.ofDays(6)), "TIME_BASED", 7, null, null);
+    insertStoredMessage(
+        CONVERSATION, 102L, Instant.now().minus(Duration.ofDays(30)), "DEFAULT", null, null, null);
+
+    Response response = runRetentionInternal(CONVERSATION);
+
+    assertThat(response.status).isEqualTo(200);
+    assertThat(parseRun(response).getDeletedCount()).isEqualTo(1);
+    assertThat(parseRun(response).getFailedCount()).isZero();
+    assertThat(remainingSeqs(CONVERSATION)).containsExactly(101L, 102L);
+    assertThat(deletedOutboxCount()).isEqualTo(1);
+
+    JsonNode event = deletedPayloads().get(0);
+    assertThat(event.get("type").asText()).isEqualTo("message.deleted");
+    assertThat(event.get("version").asInt()).isEqualTo(1);
+    JsonNode payload = event.get("payload");
+    assertThat(payload.get("conversationId").asText()).isEqualTo(CONVERSATION.toString());
+    assertThat(payload.get("messageSeq").asLong()).isEqualTo(100L);
+    assertThat(payload.get("deletedAt").asText()).isNotBlank();
+    assertThat(payload.get("reason").asText()).isEqualTo("RETENTION_EXPIRED");
+    assertThat(payload.toString()).doesNotContain("ciphertext");
+
+    Response rerun = runRetentionInternal(CONVERSATION);
+    assertThat(rerun.status).isEqualTo(200);
+    assertThat(parseRun(rerun).getDeletedCount()).isZero();
+    assertThat(remainingSeqs(CONVERSATION)).containsExactly(101L, 102L);
+    assertThat(deletedOutboxCount()).isEqualTo(1);
+  }
+
+  @Test
+  void retentionMessageCountKeepsLatestFifty() throws Exception {
+    for (long seq = 1; seq <= 75; seq++) {
+      insertStoredMessage(
+          CONVERSATION, seq, Instant.now().minusSeconds(seq), "MESSAGE_COUNT", null, 50, null);
+    }
+
+    Response response = runRetentionInternal(CONVERSATION);
+
+    assertThat(response.status).isEqualTo(200);
+    assertThat(parseRun(response).getDeletedCount()).isEqualTo(25);
+    List<Long> remaining = remainingSeqs(CONVERSATION);
+    assertThat(remaining).hasSize(50);
+    assertThat(remaining.get(0)).isEqualTo(26L);
+    assertThat(remaining.get(49)).isEqualTo(75L);
+    assertThat(deletedOutboxCount()).isEqualTo(25);
+
+    Response rerun = runRetentionInternal(CONVERSATION);
+    assertThat(parseRun(rerun).getDeletedCount()).isZero();
+    assertThat(deletedOutboxCount()).isEqualTo(25);
+    assertThat(remainingSeqs(CONVERSATION)).hasSize(50);
+  }
+
+  @Test
+  void retentionNonDeletingPoliciesAreUntouched() throws Exception {
+    Instant ancient = Instant.now().minus(Duration.ofDays(400));
+    insertStoredMessage(CONVERSATION, 1L, ancient, "DEFAULT", null, null, null);
+    insertStoredMessage(CONVERSATION, 2L, ancient, "KEEP_FOREVER", null, null, null);
+    insertStoredMessage(CONVERSATION, 3L, ancient, "SOMETHING_UNKNOWN", null, null, null);
+    insertStoredMessage(CONVERSATION, 4L, ancient, "TIME_BASED", 0, null, null);
+    insertStoredMessage(CONVERSATION, 5L, ancient, "MESSAGE_COUNT", null, 0, null);
+
+    Response response = runRetentionInternal(null);
+
+    assertThat(response.status).isEqualTo(200);
+    assertThat(parseRun(response).getDeletedCount()).isZero();
+    assertThat(remainingSeqs(CONVERSATION)).containsExactly(1L, 2L, 3L, 4L, 5L);
+    assertThat(deletedOutboxCount()).isZero();
+  }
+
+  @Test
+  void retentionPolicyChangeIsNotRetroactiveForTimeBased() throws Exception {
+    ensureConversation(CONVERSATION_2);
+    Instant fifteenDaysAgo = Instant.now().minus(Duration.ofDays(15));
+    insertStoredMessage(CONVERSATION_2, 1L, fifteenDaysAgo, "TIME_BASED", 7, null, null);
+    insertStoredMessage(CONVERSATION_2, 2L, fifteenDaysAgo, "TIME_BASED", 30, null, null);
+
+    Response response = runRetentionInternal(CONVERSATION_2);
+
+    assertThat(response.status).isEqualTo(200);
+    assertThat(parseRun(response).getDeletedCount()).isEqualTo(1);
+    assertThat(remainingSeqs(CONVERSATION_2)).containsExactly(2L);
+  }
+
+  @Test
+  void retentionMessageCountGenerationsAreTrimmedIndependently() throws Exception {
+    ensureConversation(CONVERSATION_3);
+    Instant firstGenerationFrom = Instant.parse("2026-11-01T00:00:00Z");
+    Instant secondGenerationFrom = Instant.parse("2026-11-10T00:00:00Z");
+    for (long seq = 1; seq <= 60; seq++) {
+      insertStoredMessage(
+          CONVERSATION_3,
+          seq,
+          Instant.now().minusSeconds(seq),
+          "MESSAGE_COUNT",
+          null,
+          50,
+          firstGenerationFrom);
+    }
+    for (long seq = 61; seq <= 160; seq++) {
+      insertStoredMessage(
+          CONVERSATION_3,
+          seq,
+          Instant.now().minusSeconds(seq),
+          "MESSAGE_COUNT",
+          null,
+          100,
+          secondGenerationFrom);
+    }
+
+    Response response = runRetentionInternal(CONVERSATION_3);
+
+    assertThat(response.status).isEqualTo(200);
+    assertThat(parseRun(response).getDeletedCount()).isEqualTo(10);
+    List<Long> remaining = remainingSeqs(CONVERSATION_3);
+    assertThat(remaining).hasSize(150);
+    assertThat(remaining.get(0)).isEqualTo(11L);
+    assertThat(remaining.get(149)).isEqualTo(160L);
+    assertThat(deletedOutboxCount()).isEqualTo(10);
+  }
+
+  @Test
+  void sendSnapshotsProjectedPolicyAndDefaultsWhenMissing() throws Exception {
+    upsertProjection(CONVERSATION, "TIME_BASED", 7, null);
+    assertThat(post("snap-1", DEVICE_211.toString(), null).status).isEqualTo(201);
+    assertThat(snapshotOf("snap-1")).containsEntry("retention_type", "TIME_BASED");
+    assertThat(snapshotOf("snap-1").get("retention_ttl_days")).isEqualTo(7);
+    assertThat(snapshotOf("snap-1").get("retention_max_messages")).isNull();
+
+    upsertProjection(CONVERSATION, "TIME_BASED", 30, null);
+    assertThat(post("snap-2", DEVICE_211.toString(), null).status).isEqualTo(201);
+    assertThat(snapshotOf("snap-2").get("retention_ttl_days")).isEqualTo(30);
+
+    jdbc.execute("DELETE FROM conversation_retention_policy");
+    assertThat(post("snap-3", DEVICE_211.toString(), null).status).isEqualTo(201);
+    assertThat(snapshotOf("snap-3")).containsEntry("retention_type", "DEFAULT");
+    assertThat(snapshotOf("snap-3").get("retention_ttl_days")).isNull();
+
+    upsertProjection(CONVERSATION, "MESSAGE_COUNT", null, 100);
+    assertThat(post("snap-4", DEVICE_211.toString(), null).status).isEqualTo(201);
+    assertThat(snapshotOf("snap-4")).containsEntry("retention_type", "MESSAGE_COUNT");
+    assertThat(snapshotOf("snap-4").get("retention_max_messages")).isEqualTo(100);
+    assertThat(snapshotOf("snap-4").get("retention_ttl_days")).isNull();
+  }
+
+  @Test
+  void retentionUnknownConversationIsZeroAndNoError() throws Exception {
+    Response response =
+        runRetentionInternal(UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"));
+
+    assertThat(response.status).isEqualTo(200);
+    assertThat(parseRun(response).getDeletedCount()).isZero();
+    assertThat(parseRun(response).getFailedCount()).isZero();
+    assertThat(deletedOutboxCount()).isZero();
+  }
+
+  @Test
+  void retentionNullScopeDiscoversDeletableConversations() throws Exception {
+    ensureConversation(CONVERSATION_2);
+    insertStoredMessage(
+        CONVERSATION,
+        1L,
+        Instant.now().minus(Duration.ofDays(8)),
+        "TIME_BASED",
+        7,
+        null,
+        null);
+    for (long seq = 1; seq <= 55; seq++) {
+      insertStoredMessage(
+          CONVERSATION_2, seq, Instant.now().minusSeconds(seq), "MESSAGE_COUNT", null, 50, null);
+    }
+
+    Response response = runRetentionInternal(null);
+
+    assertThat(response.status).isEqualTo(200);
+    assertThat(parseRun(response).getDeletedCount()).isEqualTo(6);
+    assertThat(remainingSeqs(CONVERSATION)).isEmpty();
+    assertThat(remainingSeqs(CONVERSATION_2)).hasSize(50);
+    assertThat(remainingSeqs(CONVERSATION_2).get(0)).isEqualTo(6L);
+    assertThat(deletedOutboxCount()).isEqualTo(6);
+  }
+
+  @Test
+  void retentionReusedCountLimitAfterInterveningChangeKeepsGenerationsSeparate()
+      throws Exception {
+    ensureConversation(CONVERSATION_3);
+    Instant firstFrom = Instant.parse("2026-11-01T00:00:00Z");
+    Instant secondFrom = Instant.parse("2026-11-10T00:00:00Z");
+    Instant thirdFrom = Instant.parse("2026-11-20T00:00:00Z");
+    for (long seq = 1; seq <= 60; seq++) {
+      insertStoredMessage(
+          CONVERSATION_3,
+          seq,
+          Instant.now().minusSeconds(seq),
+          "MESSAGE_COUNT",
+          null,
+          50,
+          firstFrom);
+    }
+    for (long seq = 61; seq <= 160; seq++) {
+      insertStoredMessage(
+          CONVERSATION_3,
+          seq,
+          Instant.now().minusSeconds(seq),
+          "MESSAGE_COUNT",
+          null,
+          100,
+          secondFrom);
+    }
+    for (long seq = 161; seq <= 170; seq++) {
+      insertStoredMessage(
+          CONVERSATION_3,
+          seq,
+          Instant.now().minusSeconds(seq),
+          "MESSAGE_COUNT",
+          null,
+          50,
+          thirdFrom);
+    }
+
+    Response response = runRetentionInternal(CONVERSATION_3);
+
+    assertThat(response.status).isEqualTo(200);
+    assertThat(parseRun(response).getDeletedCount()).isEqualTo(10);
+    List<Long> remaining = remainingSeqs(CONVERSATION_3);
+    assertThat(remaining).hasSize(160);
+    assertThat(remaining.get(0)).isEqualTo(11L);
+    assertThat(remaining.get(159)).isEqualTo(170L);
+    assertThat(deletedOutboxCount()).isEqualTo(10);
+  }
+
+  @Test
+  void retentionListenerConsumesProducerShapedEventWithoutKafkaHeaders() throws Exception {
+    String occurredAt = "2026-12-13T02:00:00.000Z";
+    String event =
+        "{\"eventId\":\"11111111-1111-4111-8111-111111111111\","
+            + "\"type\":\"conversation.retention.updated\",\"version\":1,"
+            + "\"occurredAt\":\""
+            + occurredAt
+            + "\",\"producer\":\"conversation-service\","
+            + "\"correlationId\":\"corr-kafka-1\",\"conversationId\":\""
+            + CONVERSATION
+            + "\",\"payload\":{\"conversationId\":\""
+            + CONVERSATION
+            + "\",\"retentionPolicy\":{\"type\":\"TIME_BASED\","
+            + "\"retentionType\":\"TIME_BASED\",\"ttlDays\":9}}}";
+    // The consumer group may join after the first publish (latest offset reset skips records
+    // produced before subscription), so republish until the projection lands.
+    Map<String, Object> projection = null;
+    for (int round = 0; round < 10 && projection == null; round++) {
+      kafkaTemplate
+          .send("conversation.conversation.retention.updated.v1", CONVERSATION.toString(), event)
+          .get(10, TimeUnit.SECONDS);
+      for (int attempt = 0; attempt < 10 && projection == null; attempt++) {
+        try {
+          projection =
+              jdbc.queryForObject(
+                  "SELECT retention_type, retention_ttl_days FROM conversation_retention_policy"
+                      + " WHERE conversation_id = ?",
+                  (rs, rn) -> {
+                    Map<String, Object> row = new HashMap<>();
+                    row.put("retention_type", rs.getString("retention_type"));
+                    row.put("retention_ttl_days", rs.getObject("retention_ttl_days"));
+                    return row;
+                  },
+                  CONVERSATION);
+        } catch (EmptyResultDataAccessException e) {
+          Thread.sleep(100);
+        }
+      }
+    }
+
+    assertThat(projection).isNotNull();
+    assertThat(projection.get("retention_type")).isEqualTo("TIME_BASED");
+    assertThat(projection.get("retention_ttl_days")).isEqualTo(9);
+  }
+
+  @Test
+  void chunkWriterOutboxFailureRollsBackDeletion() {
+    UUID messageId =
+        insertStoredMessage(
+            CONVERSATION,
+            1L,
+            Instant.now().minus(Duration.ofDays(8)),
+            "TIME_BASED",
+            7,
+            null,
+            null);
+    UUID deterministicEventId =
+        UUID.nameUUIDFromBytes(
+            ("message.deleted:" + messageId).getBytes(StandardCharsets.UTF_8));
+    jdbc.update(
+        "INSERT INTO outbox (event_id, event_type, version, aggregate_id, partition_key,"
+            + " payload, headers) VALUES (?, 'message.deleted', 1, ?, ?, '{}'::jsonb, '{}'::jsonb)",
+        deterministicEventId,
+        CONVERSATION,
+        CONVERSATION.toString());
+
+    assertThatThrownBy(
+            () ->
+                retentionChunkWriter.deleteTimeBasedChunk(
+                    CONVERSATION, Instant.now(), 500, "corr-rollback"))
+        .isInstanceOf(RuntimeException.class);
+    assertThat(remainingSeqs(CONVERSATION)).containsExactly(1L);
+
+    jdbc.update("DELETE FROM outbox WHERE event_id = ?", deterministicEventId);
+    var chunk =
+        retentionChunkWriter.deleteTimeBasedChunk(
+            CONVERSATION, Instant.now(), 500, "corr-rollback");
+    assertThat(chunk.deletedCount()).isEqualTo(1);
+    assertThat(remainingSeqs(CONVERSATION)).isEmpty();
+  }
+
+  @Test
+  void chunkWriterExpiryBoundaryIsExclusiveAndChunksProgress() throws Exception {
+    Instant storedAt = Instant.parse("2026-12-01T10:00:00Z");
+    for (long seq = 1; seq <= 3; seq++) {
+      insertStoredMessage(CONVERSATION, seq, storedAt, "TIME_BASED", 7, null, null);
+    }
+
+    var atBoundary =
+        retentionChunkWriter.deleteTimeBasedChunk(
+            CONVERSATION, storedAt.plus(Duration.ofDays(7)), 2, "corr-boundary");
+    assertThat(atBoundary.deletedCount()).isZero();
+    assertThat(remainingSeqs(CONVERSATION)).containsExactly(1L, 2L, 3L);
+
+    Instant justPast = storedAt.plus(Duration.ofDays(7)).plusSeconds(1);
+    var firstChunk = retentionChunkWriter.deleteTimeBasedChunk(CONVERSATION, justPast, 2, "corr");
+    assertThat(firstChunk.deletedCount()).isEqualTo(2);
+    var secondChunk = retentionChunkWriter.deleteTimeBasedChunk(CONVERSATION, justPast, 2, "corr");
+    assertThat(secondChunk.deletedCount()).isEqualTo(1);
+    assertThat(remainingSeqs(CONVERSATION)).isEmpty();
+    assertThat(deletedOutboxCount()).isEqualTo(3);
+  }
+
+  private Map<String, Object> snapshotOf(String clientMessageId) {
+    return jdbc.queryForObject(
+        "SELECT retention_type, retention_ttl_days, retention_max_messages FROM messages"
+            + " WHERE client_message_id = ?",
+        (rs, rn) -> {
+          Map<String, Object> row = new HashMap<>();
+          row.put("retention_type", rs.getString("retention_type"));
+          row.put("retention_ttl_days", rs.getObject("retention_ttl_days"));
+          row.put("retention_max_messages", rs.getObject("retention_max_messages"));
+          return row;
+        },
+        clientMessageId);
   }
 
   @Test

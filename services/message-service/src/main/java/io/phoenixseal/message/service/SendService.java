@@ -9,8 +9,10 @@ import io.phoenixseal.contracts.event.MessageCreatedV1;
 import io.phoenixseal.contracts.message.Envelope;
 import io.phoenixseal.contracts.message.SendMessageRequest;
 import io.phoenixseal.contracts.problem.ProblemField;
+import io.phoenixseal.message.domain.ConversationRetentionPolicy;
 import io.phoenixseal.message.repository.ConversationMemberRefRepository;
 import io.phoenixseal.message.repository.ConversationRefRepository;
+import io.phoenixseal.message.repository.ConversationRetentionPolicyRepository;
 import io.phoenixseal.message.repository.ConversationSequencesRepository;
 import io.phoenixseal.message.repository.MessageRepository;
 import java.nio.charset.StandardCharsets;
@@ -21,6 +23,7 @@ import java.util.Base64;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -45,6 +48,7 @@ public class SendService {
   private final ConversationMemberRefRepository members;
   private final ConversationSequencesRepository sequences;
   private final MessageRepository messages;
+  private final ConversationRetentionPolicyRepository retentionPolicies;
   private final JdbcTemplate jdbc;
   private final ObjectMapper objectMapper;
   private final IdempotencyHandler idempotency;
@@ -55,6 +59,7 @@ public class SendService {
       ConversationMemberRefRepository members,
       ConversationSequencesRepository sequences,
       MessageRepository messages,
+      ConversationRetentionPolicyRepository retentionPolicies,
       JdbcTemplate jdbc,
       ObjectMapper objectMapper,
       IdempotencyHandler idempotency) {
@@ -62,6 +67,7 @@ public class SendService {
     this.members = members;
     this.sequences = sequences;
     this.messages = messages;
+    this.retentionPolicies = retentionPolicies;
     this.jdbc = jdbc;
     this.objectMapper = objectMapper;
     this.idempotency = idempotency;
@@ -119,6 +125,7 @@ public class SendService {
     }
 
     Instant createdAt;
+    final ConversationRetentionPolicy snapshot = snapshotFor(conversationId);
     try {
       KeyHolder keyHolder = new GeneratedKeyHolder();
       jdbc.update(
@@ -127,8 +134,10 @@ public class SendService {
                 connection.prepareStatement(
                     "INSERT INTO messages (message_id, conversation_id, seq, sender_user_id,"
                         + " sender_device_id, client_message_id, content_type, envelopes,"
-                        + " request_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?) RETURNING"
-                        + " message_id, created_at",
+                        + " request_hash, retention_type, retention_ttl_days,"
+                        + " retention_max_messages, retention_policy_from)"
+                        + " VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?)"
+                        + " RETURNING message_id, created_at",
                     new String[] {"message_id", "created_at"});
             ps.setObject(1, messageId);
             ps.setObject(2, conversationId);
@@ -139,6 +148,14 @@ public class SendService {
             ps.setString(7, "CIPHERTEXT");
             ps.setString(8, envelopesJson);
             ps.setString(9, requestHash);
+            ps.setString(10, snapshot.getRetentionType());
+            setNullableInt(ps, 11, snapshot.getRetentionTtlDays());
+            setNullableInt(ps, 12, snapshot.getRetentionMaxMessages());
+            if (snapshot.getPolicyFrom() == null) {
+              ps.setNull(13, java.sql.Types.TIMESTAMP);
+            } else {
+              ps.setTimestamp(13, java.sql.Timestamp.from(snapshot.getPolicyFrom()));
+            }
             return ps;
           },
           keyHolder);
@@ -168,6 +185,36 @@ public class SendService {
 
     return new SendResult(
         messageId, conversationId, seq, clientMessageId, "CIPHERTEXT", createdAt, true);
+  }
+
+  private ConversationRetentionPolicy snapshotFor(UUID conversationId) {
+    ConversationRetentionPolicy snapshot = new ConversationRetentionPolicy();
+    snapshot.setConversationId(conversationId);
+    snapshot.setRetentionType("DEFAULT");
+    var projected = retentionPolicies.findById(conversationId).orElse(null);
+    if (projected == null || projected.getRetentionType() == null
+        || projected.getRetentionType().isBlank()) {
+      return snapshot;
+    }
+    String type = projected.getRetentionType().trim().toUpperCase(Locale.ROOT);
+    snapshot.setRetentionType(type);
+    snapshot.setPolicyFrom(projected.getPolicyFrom());
+    if ("TIME_BASED".equals(type)) {
+      snapshot.setRetentionTtlDays(projected.getRetentionTtlDays());
+    } else if ("MESSAGE_COUNT".equals(type)) {
+      snapshot.setRetentionMaxMessages(projected.getRetentionMaxMessages());
+    }
+    return snapshot;
+  }
+
+  private static void setNullableInt(
+      java.sql.PreparedStatement statement, int index, Integer value)
+      throws java.sql.SQLException {
+    if (value == null) {
+      statement.setNull(index, java.sql.Types.INTEGER);
+    } else {
+      statement.setInt(index, value);
+    }
   }
 
   private void insertOutbox(

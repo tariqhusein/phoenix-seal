@@ -129,8 +129,9 @@ public class OutboxRelay {
       headers.add(new RecordHeader("correlationId", correlationId.getBytes()));
     }
 
-    ProducerRecord<String, String> record = new ProducerRecord<>(
-        "message.created.v1", null, key, value, headers);
+    ProducerRecord<String, String> record =
+        new ProducerRecord<>(
+            row.getEventType() + ".v" + row.getVersion(), null, key, value, headers);
 
     SendResult<String, String> result = kafkaTemplate.send(record).join();
 

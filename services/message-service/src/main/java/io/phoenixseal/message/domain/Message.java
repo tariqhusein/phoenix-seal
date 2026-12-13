@@ -53,4 +53,16 @@ public class Message {
 
   @Column(name = "created_at")
   private Instant createdAt;
+
+  @Column(name = "retention_type")
+  private String retentionType;
+
+  @Column(name = "retention_ttl_days")
+  private Integer retentionTtlDays;
+
+  @Column(name = "retention_max_messages")
+  private Integer retentionMaxMessages;
+
+  @Column(name = "retention_policy_from")
+  private Instant retentionPolicyFrom;
 }

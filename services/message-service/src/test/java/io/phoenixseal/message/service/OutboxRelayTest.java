@@ -130,6 +130,41 @@ class OutboxRelayTest {
   }
 
   @Test
+  void publishRow_deletedRow_publishesToMessageDeletedTopic() {
+    Outbox row = createOutboxRow(1L, UUID.randomUUID(), "conv-key", "{}", "{}", 0);
+    row.setEventType("message.deleted");
+    when(jdbc.query(anyString(), isA(RowMapper.class), eq(100))).thenReturn(List.of(row));
+    SendResult<String, String> sendResult = mockSendResult(0, 7L);
+    when(kafkaTemplate.send(any(ProducerRecord.class)))
+        .thenReturn(CompletableFuture.completedFuture(sendResult));
+
+    outboxRelay.publishUnpublished();
+
+    ArgumentCaptor<ProducerRecord<String, String>> recordCaptor =
+        ArgumentCaptor.forClass(ProducerRecord.class);
+    verify(kafkaTemplate).send(recordCaptor.capture());
+    assertThat(recordCaptor.getValue().topic()).isEqualTo("message.deleted.v1");
+    assertThat(recordCaptor.getValue().key()).isEqualTo("conv-key");
+  }
+
+  @Test
+  void publishRow_statusRow_publishesToMessageStatusTopic() {
+    Outbox row = createOutboxRow(1L, UUID.randomUUID(), "conv-key", "{}", "{}", 0);
+    row.setEventType("message.status");
+    when(jdbc.query(anyString(), isA(RowMapper.class), eq(100))).thenReturn(List.of(row));
+    SendResult<String, String> sendResult = mockSendResult(0, 7L);
+    when(kafkaTemplate.send(any(ProducerRecord.class)))
+        .thenReturn(CompletableFuture.completedFuture(sendResult));
+
+    outboxRelay.publishUnpublished();
+
+    ArgumentCaptor<ProducerRecord<String, String>> recordCaptor =
+        ArgumentCaptor.forClass(ProducerRecord.class);
+    verify(kafkaTemplate).send(recordCaptor.capture());
+    assertThat(recordCaptor.getValue().topic()).isEqualTo("message.status.v1");
+  }
+
+  @Test
   void extractCorrelationId_returnsNull_whenEmptyOrNull() {
     Outbox row = createOutboxRow(1L, UUID.randomUUID(), "key", "{}", "{}", 0);
 
