@@ -8,6 +8,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-phoenixseal}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-phoenixseal}
       POSTGRES_DB: ${POSTGRES_DB:-phoenixseal}
+      POSTGRES_MULTIPLE_DATABASES: phoenixseal_user,phoenixseal_presence,phoenixseal_message,phoenixseal_conversation,phoenixseal_key,phoenixseal_notification,phoenixseal_retention
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
@@ -114,6 +115,58 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+
+  user-service:
+    build:
+      context: ../../
+      dockerfile: services/user-service/Dockerfile
+    container_name: phoenixseal-user-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      PHOENIXSEAL_DB_USER: ${POSTGRES_USER:-phoenixseal}
+      PHOENIXSEAL_DB_PASSWORD: ${POSTGRES_PASSWORD:-phoenixseal}
+      PHOENIXSEAL_USER_DB_URL: r2dbc:postgresql://postgres:5432/phoenixseal_user
+    ports:
+      - "8082:8082"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8082/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  presence-service:
+    build:
+      context: ../../
+      dockerfile: services/presence-service/Dockerfile
+    container_name: phoenixseal-presence-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      PHOENIXSEAL_DB_USER: ${POSTGRES_USER:-phoenixseal}
+      PHOENIXSEAL_DB_PASSWORD: ${POSTGRES_PASSWORD:-phoenixseal}
+      PHOENIXSEAL_PRESENCE_DB_URL: r2dbc:postgresql://postgres:5432/phoenixseal_presence
+      PHOENIXSEAL_USER_SERVICE_URI: http://user-service:8082
+      PHOENIXSEAL_KAFKA_BOOTSTRAP_SERVERS: redpanda:29092
+      PHOENIXSEAL_KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/phoenixseal/protocol/openid-connect/certs
+      PHOENIXSEAL_KEYCLOAK_ISSUER_URI: http://keycloak:8080/realms/phoenixseal
+    ports:
+      - "8083:8083"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8083/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
 volumes:
   postgres_data:

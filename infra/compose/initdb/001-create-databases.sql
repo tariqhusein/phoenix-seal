@@ -2,9 +2,10 @@
 -- Postgres service in compose creates POSTGRES_DB=phoenixseal by default.
 
 CREATE DATABASE keycloak;
-CREATE DATABASE user_db;
-CREATE DATABASE key_db;
-CREATE DATABASE conversation_db;
-CREATE DATABASE message_db;
-CREATE DATABASE notification_db;
-CREATE DATABASE presence_db;
+CREATE DATABASE phoenixseal_user;
+CREATE DATABASE phoenixseal_key;
+CREATE DATABASE phoenixseal_conversation;
+CREATE DATABASE phoenixseal_message;
+CREATE DATABASE phoenixseal_notification;
+CREATE DATABASE phoenixseal_presence;
+CREATE DATABASE phoenixseal_retention;

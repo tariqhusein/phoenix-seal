@@ -15,9 +15,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Current user identity endpoints.
- * Protected by gateway JWT validation; the authenticated user ID is provided via the
- * trusted {@code X-User-Id} header set by the gateway.
+ * Current user identity endpoints. Protected by gateway JWT validation; the authenticated user ID
+ * is provided via the trusted {@code X-User-Id} header set by the gateway.
  */
 @RestController
 @RequestMapping("/api/v1")
@@ -30,15 +29,23 @@ public class MeController {
    * @return the user ID from the gateway-validated token
    */
   @GetMapping(value = "/me", produces = MediaType.APPLICATION_JSON_VALUE)
-  @Operation(summary = "Get current user ID",
+  @Operation(
+      summary = "Get current user ID",
       description = "Returns the authenticated user's identifier")
-  @ApiResponses(value = {
-      @ApiResponse(responseCode = "200", description = "Successfully retrieved user ID",
-          content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
-              schema = @Schema(implementation = MeResponse.class))),
-      @ApiResponse(responseCode = "401", description = "Unauthorized - missing or invalid token",
-          content = @Content(mediaType = "application/problem+json"))
-  })
+  @ApiResponses(
+      value = {
+        @ApiResponse(
+            responseCode = "200",
+            description = "Successfully retrieved user ID",
+            content =
+                @Content(
+                    mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = MeResponse.class))),
+        @ApiResponse(
+            responseCode = "401",
+            description = "Unauthorized - missing or invalid token",
+            content = @Content(mediaType = "application/problem+json"))
+      })
   public ResponseEntity<MeResponse> me() {
     String userId = UserContext.getUserId();
     if (userId == null) {
@@ -54,20 +61,24 @@ public class MeController {
    * @return 404 Not Found until fully implemented
    */
   @GetMapping(value = "/me/profile", produces = MediaType.APPLICATION_JSON_VALUE)
-  @Operation(summary = "Get current user profile (stub)",
+  @Operation(
+      summary = "Get current user profile (stub)",
       description = "Returns 404 until Story 2.2 implements this")
-  @ApiResponses(value = {
-      @ApiResponse(responseCode = "404", description = "Not implemented yet",
-          content = @Content(mediaType = "application/problem+json")),
-      @ApiResponse(responseCode = "401", description = "Unauthorized - missing or invalid token",
-          content = @Content(mediaType = "application/problem+json"))
-  })
+  @ApiResponses(
+      value = {
+        @ApiResponse(
+            responseCode = "404",
+            description = "Not implemented yet",
+            content = @Content(mediaType = "application/problem+json")),
+        @ApiResponse(
+            responseCode = "401",
+            description = "Unauthorized - missing or invalid token",
+            content = @Content(mediaType = "application/problem+json"))
+      })
   public ResponseEntity<Map<String, Object>> profile() {
     return ResponseEntity.notFound().build();
   }
 
-  /**
-   * Response for the {@code /me} endpoint.
-   */
+  /** Response for the {@code /me} endpoint. */
   public record MeResponse(String userId) {}
 }

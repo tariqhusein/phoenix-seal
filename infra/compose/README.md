@@ -14,6 +14,9 @@ Local dependencies for PhoenixSeal development.
 | Keycloak | `http://localhost:8088` | Admin: `admin/admin` (dev default) |
 | MinIO API | `http://localhost:9000` | S3-compatible object storage |
 | MinIO Console | `http://localhost:9001` | `minioadmin/minioadmin` (dev default) |
+| **Gateway** | `http://localhost:8080` | API Gateway (routes to all services) |
+| **User Service** | `http://localhost:8082` | User/device/contact management |
+| **Presence Service** | `http://localhost:8083` | Device heartbeats, presence queries |
 
 ## Keycloak Configuration
 
@@ -100,3 +103,17 @@ podman compose -f infra/compose/docker-compose.yml down -v
 - If ports conflict, update `infra/compose/.env`.
 - Redpanda is used as a Kafka-compatible broker for local development.
 - Keycloak realm is imported on first startup; subsequent startups use the persisted database.
+
+## Service Endpoints (via Gateway)
+
+All service endpoints are accessed through the Gateway at `http://localhost:8080`:
+
+| Service | Base Path | Description |
+|---|---|---|
+| Key Service | `/api/v1/users/**` | Key bundles, pre-keys |
+| User Service | `/api/v1/me/**` | Current user profile |
+| Presence Service | `/api/v1/devices/**` | Device heartbeats |
+| Presence Service | `/api/v1/users/**/presence` | User presence queries |
+| Presence Service | `/api/v1/contacts/presence` | Contacts presence list |
+| Message Service | `/api/v1/messages` | Send/receive messages |
+| Message Service | `/api/v1/conversations/**` | Conversation management |
