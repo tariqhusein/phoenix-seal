@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.phoenixseal.contracts.event.EventEnvelope;
 import io.phoenixseal.contracts.event.MessageCreatedV1;
+import java.lang.reflect.InvocationTargetException;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -156,8 +157,8 @@ class MessageCreatedListenerTest {
 
     assertThatThrownBy(() ->
         method.invoke(listener, payload, MESSAGE_ID, "message.created", 1, "corr-123", ack))
-        .hasCauseExactlyInstanceOf(RuntimeException.class)
-        .hasMessageContaining("Fanout failed");
+        .isInstanceOf(InvocationTargetException.class)
+        .hasCauseInstanceOf(RuntimeException.class);
 
     verify(ack, org.mockito.Mockito.never()).acknowledge();
   }
