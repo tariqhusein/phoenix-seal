@@ -4,11 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import io.phoenixseal.common.web.GlobalProblemHandler;
 import io.phoenixseal.common.web.RequestRejectedException;
 import io.phoenixseal.contracts.message.MessageStatusResponse;
 import io.phoenixseal.contracts.message.ReceiptRequest;
@@ -49,9 +52,12 @@ class ReceiptControllerTest {
   void setUp() {
     receiptService = mock(ReceiptService.class);
     controller = new ReceiptController(receiptService);
-    mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
+    mockMvc = MockMvcBuilders.standaloneSetup(controller)
+        .setControllerAdvice(new GlobalProblemHandler())
+        .build();
     objectMapper = new ObjectMapper();
     objectMapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+    objectMapper.registerModule(new JavaTimeModule());
   }
 
   private Receipt createReceipt(Receipt.ReceiptStatus status) {
@@ -219,6 +225,10 @@ class ReceiptControllerTest {
 
   @Test
   void postReceipt_pendingStatus_returns400() throws Exception {
+    doThrow(new RequestRejectedException(
+        400, "invalid-receipt-status", "Cannot post PENDING receipt", null))
+        .when(receiptService).postReceipt(any(), any(), any(), any(), any(), any(), any());
+
     mockMvc.perform(MockMvcRequestBuilders.post("/api/v1/receipts")
         .contentType(MediaType.APPLICATION_JSON)
         .header("X-User-Id", USER_ID.toString())
