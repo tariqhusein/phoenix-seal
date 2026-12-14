@@ -17,6 +17,7 @@ import io.phoenixseal.contracts.message.SendMessageRequest;
 import io.phoenixseal.contracts.problem.ProblemField;
 import io.phoenixseal.message.repository.ConversationMemberRefRepository;
 import io.phoenixseal.message.repository.ConversationRefRepository;
+import io.phoenixseal.message.repository.ConversationRetentionPolicyRepository;
 import io.phoenixseal.message.repository.ConversationSequencesRepository;
 import io.phoenixseal.message.repository.MessageRepository;
 import java.nio.charset.StandardCharsets;
@@ -39,6 +40,7 @@ class SendServiceTest {
   private ConversationMemberRefRepository members;
   private ConversationSequencesRepository sequences;
   private MessageRepository messages;
+  private ConversationRetentionPolicyRepository retentionPolicies;
   private JdbcTemplate jdbc;
   private ObjectMapper objectMapper;
   private IdempotencyHandler idempotency;
@@ -58,11 +60,13 @@ class SendServiceTest {
     members = mock(ConversationMemberRefRepository.class);
     sequences = mock(ConversationSequencesRepository.class);
     messages = mock(MessageRepository.class);
+    retentionPolicies = mock(ConversationRetentionPolicyRepository.class);
     jdbc = mock(JdbcTemplate.class);
     objectMapper = new ObjectMapper();
     idempotency = mock(IdempotencyHandler.class);
     service = new SendService(
-        conversations, members, sequences, messages, jdbc, objectMapper, idempotency);
+        conversations, members, sequences, messages, retentionPolicies, jdbc, objectMapper,
+        idempotency);
 
     // Default mock for successful database insert
     when(jdbc.update(any(PreparedStatementCreator.class), any(KeyHolder.class)))

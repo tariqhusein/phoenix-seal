@@ -3,12 +3,81 @@ info:
   title: PhoenixSeal Retention Worker API
   version: 0.1.0
   description: |
-    Phase 0 service shell. No endpoints are implemented yet.
-
-    This document exists so every service ships a versioned OpenAPI entry point. The `paths`
-    object is intentionally empty until the retention-worker API is designed; it must not be
-    filled with invented operations.
+    Stateless scheduler and ops trigger for retention deletion. The worker owns no database and
+    no policy copy: deletion happens inside message-service, which owns the message rows and
+    the outbox that emits `message.deleted.v1` once per deleted row.
 servers:
   - url: http://localhost:8087
     description: Local retention worker.
-paths: {}
+paths:
+  /admin/retention/run:
+    post:
+      summary: Trigger a retention run
+      description: |
+        Starts an asynchronous retention run for the given conversation, or for every
+        conversation when `conversationId` is absent. Incident response only. Returns 202
+        immediately; the run's deleted/failed counts are logged by the worker and by
+        message-service. Transient message-service failures are retried with backoff before
+        the failure is logged.
+      operationId: runRetention
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RetentionRunRequest'
+      responses:
+        '202':
+          description: Run accepted and executing asynchronously.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunAcceptedResponse'
+        '400':
+          description: Malformed body or conversationId is not a UUID.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+components:
+  schemas:
+    RetentionRunRequest:
+      type: object
+      properties:
+        conversationId:
+          type: string
+          format: uuid
+          description: Conversation to clean. Omit or null to run every conversation.
+    RunAcceptedResponse:
+      type: object
+      required:
+        - runId
+        - status
+      properties:
+        runId:
+          type: string
+          description: Correlation handle for the asynchronous run; appears in worker logs.
+        conversationId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Conversation in scope, or null when every conversation is in scope.
+        status:
+          type: string
+          enum:
+            - ACCEPTED
+    Problem:
+      type: object
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
