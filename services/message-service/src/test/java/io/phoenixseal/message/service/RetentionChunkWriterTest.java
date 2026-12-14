@@ -2,7 +2,9 @@ package io.phoenixseal.message.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isA;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -13,6 +15,9 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.phoenixseal.contracts.event.EventEnvelope;
 import io.phoenixseal.contracts.event.MessageDeletedV1;
+import java.sql.Array;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -25,6 +30,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.invocation.InvocationOnMock;
 import org.mockito.stubbing.Answer;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.PreparedStatementCreator;
 import org.springframework.jdbc.core.RowMapper;
 
 /** The writer is exercised end to end against a real database in the integration test. */
@@ -127,23 +133,39 @@ class RetentionChunkWriterTest {
 
   @SuppressWarnings("unchecked")
   private void stubDelete(List<Map.Entry<UUID, Long>> specs) {
-    when(jdbc.query(contains("DELETE"), isA(RowMapper.class), isA(Object[].class)))
-        .thenAnswer(mappingAnswer(specs));
+    when(jdbc.query(any(PreparedStatementCreator.class), isA(RowMapper.class)))
+        .thenAnswer(
+            invocation -> {
+              PreparedStatementCreator creator = invocation.getArgument(0);
+              Connection connection = mock(Connection.class);
+              PreparedStatement statement = mock(PreparedStatement.class);
+              when(connection.prepareStatement(anyString())).thenReturn(statement);
+              when(connection.createArrayOf(eq("uuid"), any())).thenReturn(mock(Array.class));
+              creator.createPreparedStatement(connection);
+              verify(statement).setArray(eq(1), any(Array.class));
+              RowMapper<?> mapper = invocation.getArgument(1);
+              return mapRows(mapper, specs);
+            });
   }
 
   private Answer<List<Object>> mappingAnswer(List<Map.Entry<UUID, Long>> specs) {
     return (Answer<List<Object>>)
         (InvocationOnMock invocation) -> {
           RowMapper<?> mapper = invocation.getArgument(1);
-          List<Object> rows = new ArrayList<>();
-          for (Map.Entry<UUID, Long> spec : specs) {
-            ResultSet rs = mock(ResultSet.class);
-            when(rs.getObject("message_id")).thenReturn(spec.getKey());
-            when(rs.getLong("seq")).thenReturn(spec.getValue());
-            rows.add(mapper.mapRow(rs, 0));
-          }
-          return rows;
+          return mapRows(mapper, specs);
         };
+  }
+
+  private List<Object> mapRows(RowMapper<?> mapper, List<Map.Entry<UUID, Long>> specs)
+      throws Exception {
+    List<Object> rows = new ArrayList<>();
+    for (Map.Entry<UUID, Long> spec : specs) {
+      ResultSet rs = mock(ResultSet.class);
+      when(rs.getObject("message_id")).thenReturn(spec.getKey());
+      when(rs.getLong("seq")).thenReturn(spec.getValue());
+      rows.add(mapper.mapRow(rs, 0));
+    }
+    return rows;
   }
 
 }

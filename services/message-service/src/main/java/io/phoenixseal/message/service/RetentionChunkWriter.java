@@ -7,7 +7,6 @@ import io.phoenixseal.contracts.event.MessageDeletedV1;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -102,21 +101,19 @@ public class RetentionChunkWriter {
     if (candidates.isEmpty()) {
       return 0;
     }
-    List<Object> params = new ArrayList<>();
-    List<String> placeholders = new ArrayList<>();
-    for (Candidate candidate : candidates) {
-      params.add(candidate.messageId());
-      placeholders.add("?");
-    }
-    String sql =
-        "DELETE FROM messages WHERE message_id IN ("
-            + String.join(", ", placeholders)
-            + ") RETURNING message_id, seq";
+    UUID[] messageIds =
+        candidates.stream().map(Candidate::messageId).toArray(UUID[]::new);
     List<Candidate> deleted =
         jdbc.query(
-            sql,
-            (rs, rowNum) -> new Candidate((UUID) rs.getObject("message_id"), rs.getLong("seq")),
-            params.toArray());
+            connection -> {
+              java.sql.PreparedStatement statement =
+                  connection.prepareStatement(
+                      "DELETE FROM messages WHERE message_id = ANY(?::uuid[])"
+                          + " RETURNING message_id, seq");
+              statement.setArray(1, connection.createArrayOf("uuid", messageIds));
+              return statement;
+            },
+            (rs, rowNum) -> new Candidate((UUID) rs.getObject("message_id"), rs.getLong("seq")));
     for (Candidate candidate : deleted) {
       insertDeletedEvent(conversationId, candidate, deletedAt, correlationId);
     }
