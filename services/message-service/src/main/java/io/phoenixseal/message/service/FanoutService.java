@@ -143,15 +143,23 @@ public class FanoutService {
     String sql =
         "SELECT completed FROM fanout_checkpoints "
             + "WHERE conversation_id = ? AND message_seq = ?";
-    Boolean completed = jdbc.queryForObject(sql, Boolean.class, conversationId, messageSeq);
-    return Boolean.TRUE.equals(completed);
+    try {
+      Boolean completed = jdbc.queryForObject(sql, Boolean.class, conversationId, messageSeq);
+      return Boolean.TRUE.equals(completed);
+    } catch (org.springframework.dao.EmptyResultDataAccessException ex) {
+      return false;
+    }
   }
 
   private UUID getCheckpointLastUserId(UUID conversationId, Long messageSeq) {
     String sql =
         "SELECT last_processed_device_id FROM fanout_checkpoints "
             + "WHERE conversation_id = ? AND message_seq = ?";
-    return jdbc.queryForObject(sql, UUID.class, conversationId, messageSeq);
+    try {
+      return jdbc.queryForObject(sql, UUID.class, conversationId, messageSeq);
+    } catch (org.springframework.dao.EmptyResultDataAccessException ex) {
+      return null;
+    }
   }
 
   private void updateCheckpoint(UUID conversationId, Long messageSeq, UUID lastDeviceId) {

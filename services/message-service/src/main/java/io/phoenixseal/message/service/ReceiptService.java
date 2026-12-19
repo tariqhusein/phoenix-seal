@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -207,7 +208,12 @@ public class ReceiptService {
     // and assume PENDING as initial state
     String sql = "SELECT status FROM user_message_status "
         + "WHERE user_id = ? AND conversation_id = ? AND message_seq = ?";
-    String statusStr = jdbc.queryForObject(sql, String.class, userId, conversationId, messageSeq);
+    String statusStr;
+    try {
+      statusStr = jdbc.queryForObject(sql, String.class, userId, conversationId, messageSeq);
+    } catch (EmptyResultDataAccessException ex) {
+      return Receipt.ReceiptStatus.PENDING;
+    }
     if (statusStr == null) {
       return Receipt.ReceiptStatus.PENDING;
     }

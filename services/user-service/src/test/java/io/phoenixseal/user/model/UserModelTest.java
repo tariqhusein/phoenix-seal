@@ -29,12 +29,16 @@ class UserModelTest {
     user.setUserId(userId);
     user.setUsername("someone");
     user.setDisplayName("Someone");
+    user.setAbout("About");
+    user.setAvatarUrl("https://example.test/avatar");
     user.setCreatedAt(timestamp);
     user.setUpdatedAt(timestamp);
 
     assertThat(user.getUserId()).isEqualTo(userId);
     assertThat(user.getUsername()).isEqualTo("someone");
     assertThat(user.getDisplayName()).isEqualTo("Someone");
+    assertThat(user.getAbout()).isEqualTo("About");
+    assertThat(user.getAvatarUrl()).isEqualTo("https://example.test/avatar");
     assertThat(user.getCreatedAt()).isEqualTo(timestamp);
     assertThat(user.getUpdatedAt()).isEqualTo(timestamp);
   }

@@ -28,7 +28,7 @@ public class PresenceDerivationService {
   private final PresenceOutboxRepository outboxRepository;
   private final TransactionalOperator transactionalOperator;
 
-  @Value("${presence.scheduler.hysteresis-cycles:2}")
+  @Value("${presence.scheduler.hysteresis-cycles:0}")
   private int hysteresisCycles;
 
   /**

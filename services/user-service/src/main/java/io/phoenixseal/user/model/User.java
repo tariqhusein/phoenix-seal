@@ -20,6 +20,12 @@ public class User {
   @Column("display_name")
   private String displayName;
 
+  @Column("about")
+  private String about;
+
+  @Column("avatar_url")
+  private String avatarUrl;
+
   @Column("created_at")
   private Instant createdAt;
 
@@ -66,6 +72,22 @@ public class User {
 
   public void setDisplayName(String displayName) {
     this.displayName = displayName;
+  }
+
+  public String getAbout() {
+    return about;
+  }
+
+  public void setAbout(String about) {
+    this.about = about;
+  }
+
+  public String getAvatarUrl() {
+    return avatarUrl;
+  }
+
+  public void setAvatarUrl(String avatarUrl) {
+    this.avatarUrl = avatarUrl;
   }
 
   public Instant getCreatedAt() {

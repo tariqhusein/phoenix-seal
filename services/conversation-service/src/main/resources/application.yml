@@ -28,7 +28,7 @@ spring:
         enable.idempotence: true
 
 server:
-  port: 8083
+  port: 8085
 
 management:
   endpoints:
@@ -42,14 +42,14 @@ management:
 
 # User service client configuration
 user-service:
-  base-url: http://localhost:8081
+  base-url: http://localhost:8082
   timeout: 5000
 
 # Conversation service configuration
 conversation:
   default-participant-limit: 20
   events:
-    topic-prefix: conversation
+    topic-prefix: ""
 
 # Resilience4j configuration
 resilience4j:
