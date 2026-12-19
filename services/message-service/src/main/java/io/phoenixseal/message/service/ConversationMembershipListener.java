@@ -24,7 +24,7 @@ public class ConversationMembershipListener {
 
   /** Applies a conversation creation event and its initial participant set. */
   @KafkaListener(topics = "conversation.created.v1", groupId = "message-service-membership")
-  @Transactional
+  @Transactional(rollbackFor = Exception.class)
   public void onConversationCreated(String rawEvent) throws Exception {
     JsonNode payload = payload(rawEvent);
     UUID conversationId = UUID.fromString(payload.get("conversationId").asText());
@@ -44,7 +44,7 @@ public class ConversationMembershipListener {
   /** Applies a participant-added event. */
   @KafkaListener(
       topics = "conversation.participant.added.v1", groupId = "message-service-membership")
-  @Transactional
+  @Transactional(rollbackFor = Exception.class)
   public void onParticipantAdded(String rawEvent) throws Exception {
     JsonNode payload = payload(rawEvent);
     UUID conversationId = UUID.fromString(payload.get("conversationId").asText());
@@ -56,7 +56,7 @@ public class ConversationMembershipListener {
   @KafkaListener(
       topics = {"conversation.participant.removed.v1", "conversation.participant.left.v1"},
       groupId = "message-service-membership")
-  @Transactional
+  @Transactional(rollbackFor = Exception.class)
   public void onParticipantRemoved(String rawEvent) throws Exception {
     JsonNode payload = payload(rawEvent);
     ConversationMemberRefId memberId = new ConversationMemberRefId();
