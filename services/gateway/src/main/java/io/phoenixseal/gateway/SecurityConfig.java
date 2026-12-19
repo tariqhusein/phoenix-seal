@@ -1,9 +1,11 @@
 package io.phoenixseal.gateway;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.phoenixseal.common.security.UserContext;
 import io.phoenixseal.contracts.problem.Problem;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -33,60 +35,83 @@ import org.springframework.security.web.server.SecurityWebFilterChain;
 import org.springframework.security.web.server.context.WebSessionServerSecurityContextRepository;
 import org.springframework.web.server.ServerWebExchange;
 import org.springframework.web.server.WebFilter;
-import org.springframework.web.server.WebFilterChain;
 import reactor.core.publisher.Mono;
 
 /**
- * Gateway Spring Security configuration for JWT validation via Keycloak.
- * Validates JWT signatures, issuer, and expiry on protected routes.
- * Extracts {@code sub} claim → {@code userId} → sets {@code X-User-Id}
- * header for downstream services.
+ * Gateway Spring Security configuration for JWT validation via Keycloak. Validates JWT signatures,
+ * issuer, and expiry on protected routes. Extracts {@code sub} claim → {@code userId} → sets {@code
+ * X-User-Id} header for downstream services. Also handles WebSocket handshake authentication with
+ * strict {@code sub}/{@code dev}/{@code exp} claims.
  */
 @Configuration
 @EnableWebFluxSecurity
 public class SecurityConfig {
 
   private static final String[] PUBLIC_PATHS = {
-    "/actuator/**",
-    "/api-docs/**",
-    "/health",
-    "/health/**"
+    "/actuator/**", "/api-docs/**", "/health", "/health/**"
   };
 
   private static final String X_USER_ID_HEADER = "X-User-Id";
   private static final String X_CORRELATION_ID_HEADER = "X-Correlation-Id";
+  private static final String WS_PATH = "/ws";
 
-  @Value("${phoenixseal.keycloak.jwks-uri:${PHOENIXSEAL_KEYCLOAK_JWKS_URI:"
-      + "http://localhost:8088/realms/phoenixseal/protocol/openid-connect/certs}}")
+  @Value(
+      "${phoenixseal.keycloak.jwks-uri:${PHOENIXSEAL_KEYCLOAK_JWKS_URI:"
+          + "http://localhost:8088/realms/phoenixseal/protocol/openid-connect/certs}}")
   private String jwksUri;
 
-  @Value("${phoenixseal.keycloak.issuer-uri:${PHOENIXSEAL_KEYCLOAK_ISSUER_URI:"
-      + "http://localhost:8088/realms/phoenixseal}}")
+  @Value(
+      "${phoenixseal.keycloak.issuer-uri:${PHOENIXSEAL_KEYCLOAK_ISSUER_URI:"
+          + "http://localhost:8088/realms/phoenixseal}}")
   private String issuerUri;
 
   @Value("${phoenixseal.keycloak.clock-skew-seconds:60}")
   private long clockSkewSeconds;
 
+  private final MeterRegistry meterRegistry;
+
+  /**
+   * Creates gateway security configuration.
+   *
+   * @param meterRegistry metrics registry
+   */
+  public SecurityConfig(MeterRegistry meterRegistry) {
+    this.meterRegistry = meterRegistry;
+  }
+
+  /**
+   * Returns the JWKS URI for Keycloak. Protected for test overriding.
+   *
+   * @return the JWKS URI
+   */
+  protected String getJwksUri() {
+    return jwksUri;
+  }
+
   /**
    * Creates a reactive JWT decoder that verifies the signature against the realm's JWKS and
-   * validates the issuer and expiry claims. Clock skew is configurable so deployments can
-   * tolerate small clock differences between the gateway and the identity provider.
+   * validates the issuer and expiry claims. Clock skew is configurable so deployments can tolerate
+   * small clock differences between the gateway and the identity provider.
    *
    * @return the reactive JWT decoder
    */
   @Bean
   public ReactiveJwtDecoder reactiveJwtDecoder() {
     NimbusReactiveJwtDecoder decoder = NimbusReactiveJwtDecoder.withJwkSetUri(jwksUri).build();
-    decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
-        new JwtTimestampValidator(Duration.ofSeconds(clockSkewSeconds)),
-        new JwtIssuerValidator(issuerUri)));
+    decoder.setJwtValidator(
+        new DelegatingOAuth2TokenValidator<>(
+            new JwtTimestampValidator(Duration.ofSeconds(clockSkewSeconds)),
+            new JwtIssuerValidator(issuerUri)));
     // Failures while fetching the signing keys surface as IllegalStateException, while the
     // security filter chain only routes AuthenticationException failures to the entry point.
     // Wrapping them in BadCredentialsException keeps the original cause chain so the entry
     // point can classify the failure instead of letting it escape as a generic 500.
-    return token -> decoder.decode(token)
-        .onErrorMap(error -> !(error instanceof AuthenticationException),
-            error -> new BadCredentialsException("Token validation failed", error));
+    return token ->
+        decoder
+            .decode(token)
+            .onErrorMap(
+                error -> !(error instanceof AuthenticationException),
+                error -> new BadCredentialsException("Token validation failed", error));
   }
 
   /**
@@ -98,24 +123,33 @@ public class SecurityConfig {
   @Bean
   @Order(Ordered.HIGHEST_PRECEDENCE)
   public SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http) {
-    return http
-        .csrf(csrf -> csrf.disable())
+    return http.csrf(csrf -> csrf.disable())
         .httpBasic(basic -> basic.disable())
         .formLogin(form -> form.disable())
         .securityContextRepository(new WebSessionServerSecurityContextRepository())
-        .authorizeExchange(exchanges -> exchanges
-            .pathMatchers(PUBLIC_PATHS).permitAll()
-            .anyExchange().authenticated()
-        )
-        .oauth2ResourceServer(oauth2 -> oauth2
-            .jwt(jwt -> jwt.jwtAuthenticationConverter(this::jwtAuthenticationConverter))
-            .authenticationEntryPoint(this::authenticationEntryPoint)
-            .accessDeniedHandler(this::accessDeniedHandler)
-        )
-        .exceptionHandling(ex -> ex
-            .authenticationEntryPoint(this::authenticationEntryPoint)
-            .accessDeniedHandler(this::accessDeniedHandler)
-        )
+        .authorizeExchange(
+            exchanges ->
+                exchanges
+                    .pathMatchers(PUBLIC_PATHS)
+                    .permitAll()
+                    // The dedicated WebSocket filter authenticates before the
+                    // upgrade and applies
+                    // strict device claims and rate limiting; REST
+                    // authentication remains unchanged.
+                    .pathMatchers(WS_PATH)
+                    .permitAll()
+                    .anyExchange()
+                    .authenticated())
+        .oauth2ResourceServer(
+            oauth2 ->
+                oauth2
+                    .jwt(jwt -> jwt.jwtAuthenticationConverter(this::jwtAuthenticationConverter))
+                    .authenticationEntryPoint(this::authenticationEntryPoint)
+                    .accessDeniedHandler(this::accessDeniedHandler))
+        .exceptionHandling(
+            ex ->
+                ex.authenticationEntryPoint(this::authenticationEntryPoint)
+                    .accessDeniedHandler(this::accessDeniedHandler))
         .build();
   }
 
@@ -136,25 +170,24 @@ public class SecurityConfig {
     }
 
     String principal = roles + userId;
-    return Mono.just(new UsernamePasswordAuthenticationToken(
-        principal, null, java.util.Collections.emptyList()));
+    return Mono.just(
+        new UsernamePasswordAuthenticationToken(
+            principal, null, java.util.Collections.emptyList()));
   }
 
   /**
-   * Handles authentication failures and maps them to RFC 7807 problem responses.
-   * Package-private for testing.
+   * Handles authentication failures and maps them to RFC 7807 problem responses. Package-private
+   * for testing.
    *
    * @param exchange the server web exchange
    * @param ex the authentication exception
    * @return a Mono that completes when the response is written
    */
-  Mono<Void> authenticationEntryPoint(ServerWebExchange exchange,
-      AuthenticationException ex) {
+  Mono<Void> authenticationEntryPoint(ServerWebExchange exchange, AuthenticationException ex) {
     ServerHttpResponse response = exchange.getResponse();
     response.setStatusCode(HttpStatus.UNAUTHORIZED);
     response.getHeaders().set(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
-    response.getHeaders().setContentType(
-        MediaType.parseMediaType("application/problem+json"));
+    response.getHeaders().setContentType(MediaType.parseMediaType("application/problem+json"));
 
     Problem problem = new Problem();
     problem.setType("urn:phoenixseal:problem:unauthorized");
@@ -198,19 +231,18 @@ public class SecurityConfig {
   }
 
   /**
-   * Handles access denied failures and maps them to RFC 7807 problem responses.
-   * Package-private for testing.
+   * Handles access denied failures and maps them to RFC 7807 problem responses. Package-private for
+   * testing.
    *
    * @param exchange the server web exchange
    * @param ex the access denied exception
    * @return a Mono that completes when the response is written
    */
-  Mono<Void> accessDeniedHandler(ServerWebExchange exchange,
-      org.springframework.security.access.AccessDeniedException ex) {
+  Mono<Void> accessDeniedHandler(
+      ServerWebExchange exchange, org.springframework.security.access.AccessDeniedException ex) {
     ServerHttpResponse response = exchange.getResponse();
     response.setStatusCode(HttpStatus.FORBIDDEN);
-    response.getHeaders().setContentType(
-        MediaType.parseMediaType("application/problem+json"));
+    response.getHeaders().setContentType(MediaType.parseMediaType("application/problem+json"));
 
     Problem problem = new Problem();
     problem.setType("urn:phoenixseal:problem:forbidden");
@@ -222,6 +254,121 @@ public class SecurityConfig {
     problem.setCorrelationId(UserContext.getCorrelationId());
 
     return writeProblem(response, problem);
+  }
+
+  /**
+   * Validates WebSocket handshake JWT token for {@code /ws} endpoint. Performs strict checks: UUID
+   * {@code sub}, UUID {@code dev}, numeric {@code exp}, no service tokens, strict expiry (no clock
+   * skew extension). Increments auth refused counter on failure.
+   *
+   * @param exchange the server web exchange
+   * @param token the JWT token
+   * @return Mono with validated userId and deviceId, or error
+   */
+  public Mono<WsAuthResult> validateWebSocketToken(ServerWebExchange exchange, String token) {
+    return reactiveJwtDecoder()
+        .decode(token)
+        .flatMap(
+            jwt -> {
+              // Check for service role
+              var realmAccess = jwt.getClaimAsMap("realm_access");
+              if (realmAccess != null) {
+                var rolesList = (java.util.List<String>) realmAccess.get("roles");
+                if (rolesList != null && rolesList.contains("service")) {
+                  incrementAuthRefused();
+                  return Mono.error(
+                      new WsAuthException(
+                          "FORBIDDEN",
+                          "Service tokens not allowed for WebSocket",
+                          HttpStatus.FORBIDDEN));
+                }
+              }
+
+              // Validate sub claim (userId)
+              String userId = jwt.getSubject();
+              if (userId == null || userId.isBlank()) {
+                incrementAuthRefused();
+                return Mono.error(
+                    new WsAuthException(
+                        "INVALID_TOKEN", "Missing sub claim", HttpStatus.UNAUTHORIZED));
+              }
+              try {
+                UUID.fromString(userId);
+              } catch (IllegalArgumentException e) {
+                incrementAuthRefused();
+                return Mono.error(
+                    new WsAuthException(
+                        "INVALID_TOKEN", "Invalid sub claim format", HttpStatus.UNAUTHORIZED));
+              }
+
+              // Validate dev claim (deviceId) - required for WebSocket
+              Object devClaim = jwt.getClaim("dev");
+              if (devClaim == null) {
+                incrementAuthRefused();
+                return Mono.error(
+                    new WsAuthException(
+                        "INVALID_TOKEN", "Missing dev claim", HttpStatus.UNAUTHORIZED));
+              }
+              String deviceId = devClaim.toString();
+              try {
+                UUID.fromString(deviceId);
+              } catch (IllegalArgumentException e) {
+                incrementAuthRefused();
+                return Mono.error(
+                    new WsAuthException(
+                        "INVALID_TOKEN", "Invalid dev claim format", HttpStatus.UNAUTHORIZED));
+              }
+
+              // Validate exp claim - strict, no clock skew for WebSocket
+              Long exp = jwt.getExpiresAt() != null ? jwt.getExpiresAt().getEpochSecond() : null;
+              if (exp == null) {
+                incrementAuthRefused();
+                return Mono.error(
+                    new WsAuthException(
+                        "INVALID_TOKEN", "Missing exp claim", HttpStatus.UNAUTHORIZED));
+              }
+              long now = Instant.now().getEpochSecond();
+              if (exp <= now) {
+                incrementAuthRefused();
+                WsAuthException ex =
+                    new WsAuthException(
+                        "TOKEN_EXPIRED", "Access token expired", HttpStatus.UNAUTHORIZED);
+                ex.setRetryAfter(60);
+                return Mono.error(ex);
+              }
+
+              return Mono.just(new WsAuthResult(userId, deviceId, Instant.ofEpochSecond(exp)));
+            })
+        .onErrorMap(
+            error -> {
+              if (error instanceof WsAuthException) {
+                return error;
+              }
+              if (hasCause(error, java.io.IOException.class)) {
+                incrementAuthRefused();
+                return new WsAuthException(
+                    "IDENTITY_PROVIDER_DOWN",
+                    "Identity provider temporarily unavailable",
+                    HttpStatus.SERVICE_UNAVAILABLE);
+              }
+              if (hasCause(error, JwtException.class)) {
+                incrementAuthRefused();
+                return new WsAuthException(
+                    "INVALID_TOKEN", "Invalid token", HttpStatus.UNAUTHORIZED);
+              }
+              incrementAuthRefused();
+              return new WsAuthException(
+                  "UNAUTHENTICATED", "Authentication required", HttpStatus.UNAUTHORIZED);
+            });
+  }
+
+  private void incrementAuthRefused() {
+    meterRegistry.counter("phoenixseal.realtime.auth.refused").increment();
+  }
+
+  /** Records a WebSocket handshake rejected before JWT decoding. */
+  public void recordWebSocketAuthRefusal() {
+    incrementAuthRefused();
   }
 
   private Mono<Void> writeProblem(ServerHttpResponse response, Problem problem) {
@@ -268,39 +415,86 @@ public class SecurityConfig {
   }
 
   /**
-   * Filter that extracts the authenticated user ID from the SecurityContext
-   * and sets the X-User-Id header for downstream services.
-   * Runs after Spring Security authentication (the security chain itself is ordered at -100),
-   * so the principal is already populated when this filter reads it.
+   * Filter that extracts the authenticated user ID from the SecurityContext and sets the X-User-Id
+   * header for downstream services. Runs after Spring Security authentication (the security chain
+   * itself is ordered at -100), so the principal is already populated when this filter reads it.
    */
   @Bean
   @Order(0)
   public WebFilter userIdHeaderFilter() {
-    return (exchange, chain) -> exchange.getPrincipal()
-        .flatMap(principal -> {
-          String principalName = principal.getName(); // Format: "service:userId" or "userId"
+    return (exchange, chain) ->
+        exchange
+            .getPrincipal()
+            .flatMap(
+                principal -> {
+                  String principalName = principal.getName(); // Format: "service:userId" or
+                  // "userId"
 
-          String incomingCorrelationId = exchange.getRequest().getHeaders()
-              .getFirst(X_CORRELATION_ID_HEADER);
-          String forwardedCorrelationId = incomingCorrelationId == null
-              || incomingCorrelationId.isBlank()
-              ? UUID.randomUUID().toString()
-              : incomingCorrelationId;
+                  String incomingCorrelationId =
+                      exchange.getRequest().getHeaders().getFirst(X_CORRELATION_ID_HEADER);
+                  String forwardedCorrelationId =
+                      incomingCorrelationId == null || incomingCorrelationId.isBlank()
+                          ? UUID.randomUUID().toString()
+                          : incomingCorrelationId;
 
-          // Set UserContext for gateway's own use
-          UserContext.set(principalName, forwardedCorrelationId);
+                  // Set UserContext for gateway's own use
+                  UserContext.set(principalName, forwardedCorrelationId);
 
-          // Replace, never append: a caller-supplied X-User-Id must not survive validation.
-          ServerHttpRequest mutatedRequest = exchange.getRequest().mutate()
-              .headers(headers -> {
-                headers.remove(X_USER_ID_HEADER);
-                headers.set(X_USER_ID_HEADER, principalName);
-                headers.set(X_CORRELATION_ID_HEADER, forwardedCorrelationId);
-              })
-              .build();
-          return chain.filter(exchange.mutate().request(mutatedRequest).build());
-        })
-        .switchIfEmpty(chain.filter(exchange))
-        .doFinally(signal -> UserContext.clear());
+                  // Replace, never append: a caller-supplied X-User-Id must not
+                  // survive validation.
+                  ServerHttpRequest mutatedRequest =
+                      exchange
+                          .getRequest()
+                          .mutate()
+                          .headers(
+                              headers -> {
+                                headers.remove(X_USER_ID_HEADER);
+                                headers.set(X_USER_ID_HEADER, principalName);
+                                headers.set(X_CORRELATION_ID_HEADER, forwardedCorrelationId);
+                              })
+                          .build();
+                  return chain.filter(exchange.mutate().request(mutatedRequest).build());
+                })
+            .switchIfEmpty(chain.filter(exchange))
+            .doFinally(signal -> UserContext.clear());
+  }
+
+  /** WebSocket authentication result. */
+  public record WsAuthResult(String userId, String deviceId, Instant expiresAt) {}
+
+  /** Authentication failure raised during WebSocket validation. */
+  public static class WsAuthException extends RuntimeException {
+    private final String code;
+    private final HttpStatus status;
+    private Integer retryAfter;
+
+    /**
+     * Creates a WebSocket authentication exception.
+     *
+     * @param code machine-readable error code
+     * @param message human-readable error message
+     * @param status HTTP response status
+     */
+    public WsAuthException(String code, String message, HttpStatus status) {
+      super(message);
+      this.code = code;
+      this.status = status;
+    }
+
+    public String getCode() {
+      return code;
+    }
+
+    public HttpStatus getStatus() {
+      return status;
+    }
+
+    public Integer getRetryAfter() {
+      return retryAfter;
+    }
+
+    public void setRetryAfter(Integer retryAfter) {
+      this.retryAfter = retryAfter;
+    }
   }
 }

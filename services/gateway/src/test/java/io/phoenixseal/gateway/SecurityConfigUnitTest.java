@@ -2,8 +2,7 @@ package io.phoenixseal.gateway;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.phoenixseal.common.security.UserContext;
-import io.phoenixseal.contracts.problem.Problem;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
@@ -18,15 +17,12 @@ import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.JwtException;
-import org.springframework.web.server.ServerWebExchange;
-import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
 /**
- * Unit tests for SecurityConfig authentication entry point and error handling.
- * Tests error code mapping without requiring a running Keycloak instance.
- * Note: These tests verify response headers and status codes only.
- * The response body is not captured by MockServerHttpResponse.
+ * Unit tests for SecurityConfig authentication entry point and error handling. Tests error code
+ * mapping without requiring a running Keycloak instance. Note: These tests verify response headers
+ * and status codes only. The response body is not captured by MockServerHttpResponse.
  */
 class SecurityConfigUnitTest {
 
@@ -36,7 +32,7 @@ class SecurityConfigUnitTest {
 
   @BeforeEach
   void setUp() {
-    securityConfig = new SecurityConfig();
+    securityConfig = new SecurityConfig(new SimpleMeterRegistry());
     exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/test").build());
     response = exchange.getResponse();
   }
@@ -46,12 +42,10 @@ class SecurityConfigUnitTest {
     // Create an AuthenticationException without a specific cause (missing token)
     AuthenticationException ex = new AuthenticationException("Missing token") {};
 
-    StepVerifier.create(securityConfig.authenticationEntryPoint(exchange, ex))
-        .verifyComplete();
+    StepVerifier.create(securityConfig.authenticationEntryPoint(exchange, ex)).verifyComplete();
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
-    assertThat(response.getHeaders().getFirst(HttpHeaders.WWW_AUTHENTICATE))
-        .isEqualTo("Bearer");
+    assertThat(response.getHeaders().getFirst(HttpHeaders.WWW_AUTHENTICATE)).isEqualTo("Bearer");
     assertThat(response.getHeaders().getContentType())
         .isEqualTo(MediaType.parseMediaType("application/problem+json"));
   }
@@ -62,8 +56,7 @@ class SecurityConfigUnitTest {
     BadJwtException badJwt = new BadJwtException("JWT expired");
     AuthenticationException ex = new AuthenticationException("Token expired", badJwt) {};
 
-    StepVerifier.create(securityConfig.authenticationEntryPoint(exchange, ex))
-        .verifyComplete();
+    StepVerifier.create(securityConfig.authenticationEntryPoint(exchange, ex)).verifyComplete();
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
 
@@ -76,8 +69,7 @@ class SecurityConfigUnitTest {
     BadJwtException badJwt = new BadJwtException("Invalid signature");
     AuthenticationException ex = new AuthenticationException("Invalid token", badJwt) {};
 
-    StepVerifier.create(securityConfig.authenticationEntryPoint(exchange, ex))
-        .verifyComplete();
+    StepVerifier.create(securityConfig.authenticationEntryPoint(exchange, ex)).verifyComplete();
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     assertThat(response.getHeaders().getContentType())
@@ -91,8 +83,7 @@ class SecurityConfigUnitTest {
     JwtException jwtEx = new JwtException("Keycloak unreachable", connectEx);
     AuthenticationException ex = new AuthenticationException("Auth failed", jwtEx) {};
 
-    StepVerifier.create(securityConfig.authenticationEntryPoint(exchange, ex))
-        .verifyComplete();
+    StepVerifier.create(securityConfig.authenticationEntryPoint(exchange, ex)).verifyComplete();
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
     assertThat(response.getHeaders().getContentType())
@@ -105,8 +96,7 @@ class SecurityConfigUnitTest {
     JwtException jwtEx = new JwtException("Keycloak timeout", timeoutEx);
     AuthenticationException ex = new AuthenticationException("Auth failed", jwtEx) {};
 
-    StepVerifier.create(securityConfig.authenticationEntryPoint(exchange, ex))
-        .verifyComplete();
+    StepVerifier.create(securityConfig.authenticationEntryPoint(exchange, ex)).verifyComplete();
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
     assertThat(response.getHeaders().getContentType())
@@ -119,8 +109,7 @@ class SecurityConfigUnitTest {
     JwtException jwtEx = new JwtException("Keycloak IO error", ioEx);
     AuthenticationException ex = new AuthenticationException("Auth failed", jwtEx) {};
 
-    StepVerifier.create(securityConfig.authenticationEntryPoint(exchange, ex))
-        .verifyComplete();
+    StepVerifier.create(securityConfig.authenticationEntryPoint(exchange, ex)).verifyComplete();
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
     assertThat(response.getHeaders().getContentType())
@@ -135,8 +124,7 @@ class SecurityConfigUnitTest {
     JwtException jwtEx = new JwtException("Wrapped again", ioEx);
     AuthenticationException ex = new AuthenticationException("Auth failed", jwtEx) {};
 
-    StepVerifier.create(securityConfig.authenticationEntryPoint(exchange, ex))
-        .verifyComplete();
+    StepVerifier.create(securityConfig.authenticationEntryPoint(exchange, ex)).verifyComplete();
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
     assertThat(response.getHeaders().getContentType())
@@ -148,8 +136,7 @@ class SecurityConfigUnitTest {
     org.springframework.security.access.AccessDeniedException ex =
         new org.springframework.security.access.AccessDeniedException("Access denied");
 
-    StepVerifier.create(securityConfig.accessDeniedHandler(exchange, ex))
-        .verifyComplete();
+    StepVerifier.create(securityConfig.accessDeniedHandler(exchange, ex)).verifyComplete();
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
     assertThat(response.getHeaders().getContentType())

@@ -1,4 +1,6 @@
 spring:
+  main:
+    web-application-type: reactive
   application:
     name: gateway
   cloud:
@@ -26,13 +28,28 @@ spring:
               uri: http://localhost:8084
               predicates:
                 - Path=/api/v1/conversations/**
+  kafka:
+    bootstrap-servers: ${PHOENIXSEAL_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: gateway-realtime
+      auto-offset-reset: latest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      properties:
+        isolation.level: read_committed
+        max.poll.records: 500
+        max.poll.interval.ms: 300000
+        session.timeout.ms: 45000
+        heartbeat.interval.ms: 15000
+
 server:
   port: 8080
 management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics,prometheus
   endpoint:
     health:
       probes:
@@ -43,6 +60,7 @@ management:
           include: livenessState
         readiness:
           include: readinessState
+
 phoenixseal:
   keycloak:
     jwks-uri: ${PHOENIXSEAL_KEYCLOAK_JWKS_URI:http://localhost:8088/realms/phoenixseal/protocol/openid-connect/certs}
@@ -51,3 +69,32 @@ phoenixseal:
   routes:
     user-service-uri: ${PHOENIXSEAL_USER_SERVICE_URI:http://localhost:8082}
     presence-service-uri: ${PHOENIXSEAL_PRESENCE_SERVICE_URI:http://localhost:8083}
+    conversation-service-uri: ${PHOENIXSEAL_CONVERSATION_SERVICE_URI:http://localhost:8083}
+  realtime:
+    websocket:
+      ping-interval-seconds: 30
+      max-missed-pongs: 2
+      idle-timeout-seconds: 120
+      reaper-interval-seconds: 1
+      reaper-interval-ms: 1000
+      token-expiry-check-enabled: true
+    rate-limit:
+      max-attempts: 10
+      window-seconds: 60
+    kafka:
+      topics:
+        - message.created.v1
+        - message.status.v1
+        - message.deleted.v1
+        - conversation.conversation.created.v1
+        - conversation.conversation.updated.v1
+        - conversation.conversation.retention.updated.v1
+        - conversation.participant.added.v1
+        - conversation.participant.removed.v1
+        - conversation.participant.left.v1
+        - conversation.record.requested.v1
+        - conversation.record.approved.v1
+        - conversation.record.declined.v1
+        - conversation.record.revoked.v1
+        - conversation.create.blocked.v1
+        - presence.events
