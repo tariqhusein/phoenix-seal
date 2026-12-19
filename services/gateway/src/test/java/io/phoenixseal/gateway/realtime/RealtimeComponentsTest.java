@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ResponseEntity;
@@ -44,6 +45,114 @@ class RealtimeComponentsTest {
     EventNormalizer normalizer = new EventNormalizer(new SimpleMeterRegistry());
 
     assertNull(normalizer.normalizeRawPresence("{\"userId\":\"bad\"}"));
+    assertNull(normalizer.normalizeRawPresence("{"));
+  }
+
+  @Test
+  void normalizerAcceptsAndRejectsTypedMessageEvents() {
+    EventNormalizer normalizer = new EventNormalizer(new SimpleMeterRegistry());
+
+    assertNotNull(
+        normalizer.normalize(
+            """
+            {"type":"message.created","version":1,"payload":{
+              "messageId":"m","seq":1,"senderUserId":"u","senderDeviceId":"d"}}
+            """));
+    assertNull(
+        normalizer.normalize(
+            """
+            {"type":"message.created","version":1,"payload":{"messageId":"m"}}
+            """));
+    assertNotNull(
+        normalizer.normalize(
+            """
+            {"type":"message.status","version":1,"payload":{
+              "userId":"u","conversationId":"c","messageSeq":1}}
+            """));
+    assertNull(
+        normalizer.normalize(
+            """
+            {"type":"message.status","version":1,"payload":{"userId":"u"}}
+            """));
+    assertNotNull(
+        normalizer.normalize(
+            """
+            {"type":"message.deleted","version":1,"payload":{
+              "conversationId":"c","messageSeq":1}}
+            """));
+    assertNull(
+        normalizer.normalize(
+            """
+            {"type":"message.deleted","version":1,"payload":{"conversationId":"c"}}
+            """));
+  }
+
+  @Test
+  void normalizerCoversConversationRecordAndBlockEventShapes() {
+    EventNormalizer normalizer = new EventNormalizer(new SimpleMeterRegistry());
+    String[] types = {
+      "conversation.conversation.created",
+      "conversation.conversation.updated",
+      "conversation.conversation.retention.updated",
+      "conversation.participant.added",
+      "conversation.participant.removed",
+      "conversation.participant.left",
+      "conversation.record.requested",
+      "conversation.record.approved",
+      "conversation.record.declined",
+      "conversation.record.revoked"
+    };
+
+    for (String type : types) {
+      assertNotNull(
+          normalizer.normalize(
+              """
+              {"type":"%s","version":1,"payload":{
+                "conversationId":"c","type":"DIRECT","participants":["u"],
+                "createdBy":"u","changedFields":[],"retentionPolicy":"NONE",
+                "userId":"u","role":"MEMBER","requestId":"r",
+                "requesterId":"u","approverId":"u","declinerId":"u","revokerId":"u"}}
+              """
+                  .formatted(type)));
+    }
+
+    assertNotNull(
+        normalizer.normalize(
+            """
+            {"type":"conversation.create.blocked","version":1,"payload":{
+              "blockerId":"u1","blockedId":"u2","conversationId":"c",
+              "privateKey":"remove"}}
+            """));
+    assertNull(
+        normalizer.normalize(
+            """
+            {"type":"conversation.create.blocked","version":1,"payload":{"blockerId":"u1"}}
+            """));
+    assertNull(
+        normalizer.normalize(
+            """
+            {"type":"unknown.event","version":1,"payload":{}}
+            """));
+  }
+
+  @Test
+  void normalizerCoversPresenceAndEnvelopeFailures() {
+    EventNormalizer normalizer = new EventNormalizer(new SimpleMeterRegistry());
+
+    assertNull(
+        normalizer.normalize(
+            """
+            {"type":"user.presence","version":1,"payload":{
+              "userId":"11111111-1111-1111-1111-111111111111",
+              "newPresence":"ONLINE","changedAt":"2026-12-19T10:15:30Z"}}
+            """));
+    assertNull(
+        normalizer.normalize(
+            """
+            {"type":"user.presence","version":1,"payload":{"userId":"bad"}}
+            """));
+    assertNull(normalizer.normalize("{\"type\":\"message.created\"}"));
+    assertNull(normalizer.normalize("not-json"));
   }
 
   @Test
@@ -206,6 +315,99 @@ class RealtimeComponentsTest {
     verify(senderOtherSocket).send(org.mockito.ArgumentMatchers.any());
     verify(participantSocket).send(org.mockito.ArgumentMatchers.any());
     verify(senderSocket, org.mockito.Mockito.never()).send(org.mockito.ArgumentMatchers.any());
+  }
+
+  @Test
+  void dispatcherRoutesStatusDeletedConversationAndBlockedEvents() {
+    SimpleMeterRegistry meters = new SimpleMeterRegistry();
+    WebSocketRegistry registry = new WebSocketRegistry(meters);
+    ConversationServiceClient conversations = mock(ConversationServiceClient.class);
+    final UserServiceClient users = mock(UserServiceClient.class);
+    UUID conversationId = UUID.randomUUID();
+    WebSocketSession socket = openSession();
+    String userId = UUID.randomUUID().toString();
+    Instant connected = Instant.now().minusSeconds(10);
+    registry.register(
+        new WebSocketSessionInfo(socket, userId, "device", connected, connected, connected));
+    when(conversations.getParticipantIds(conversationId, "gateway-realtime"))
+        .thenReturn(ResponseEntity.ok(List.of(userId)));
+    when(socket.textMessage(org.mockito.ArgumentMatchers.anyString()))
+        .thenReturn(mock(org.springframework.web.reactive.socket.WebSocketMessage.class));
+    when(socket.send(org.mockito.ArgumentMatchers.any())).thenReturn(Mono.empty());
+    EventDispatcher dispatcher = new EventDispatcher(registry, conversations, users, meters);
+
+    dispatcher
+        .dispatch(
+            envelope(
+                "message.status",
+                conversationId.toString(),
+                new io.phoenixseal.contracts.event.MessageStatusV1()))
+        .block();
+    dispatcher
+        .dispatch(
+            envelope(
+                "message.deleted",
+                conversationId.toString(),
+                new io.phoenixseal.contracts.event.MessageDeletedV1()))
+        .block();
+    dispatcher
+        .dispatch(
+            envelope(
+                "conversation.conversation.updated", conversationId.toString(), Map.of("ok", true)))
+        .block();
+    dispatcher
+        .dispatch(
+            envelope(
+                "conversation.create.blocked",
+                null,
+                new ObjectMapper().createObjectNode().put("blockedId", userId)))
+        .block();
+    dispatcher.dispatch(envelope("unknown", null, Map.of())).block();
+
+    verify(socket, org.mockito.Mockito.atLeast(4)).send(org.mockito.ArgumentMatchers.any());
+  }
+
+  @Test
+  void dispatcherFailsClosedForLookupAndPresenceFilteringErrors() {
+    SimpleMeterRegistry meters = new SimpleMeterRegistry();
+    WebSocketRegistry registry = new WebSocketRegistry(meters);
+    ConversationServiceClient conversations = mock(ConversationServiceClient.class);
+    UserServiceClient users = mock(UserServiceClient.class);
+    UUID conversationId = UUID.randomUUID();
+    WebSocketSession socket = openSession();
+    String userId = UUID.randomUUID().toString();
+    Instant connected = Instant.now().minusSeconds(10);
+    registry.register(
+        new WebSocketSessionInfo(socket, userId, "device", connected, connected, connected));
+    when(conversations.getParticipantIds(conversationId, "gateway-realtime"))
+        .thenReturn(ResponseEntity.internalServerError().build());
+    EventDispatcher dispatcher = new EventDispatcher(registry, conversations, users, meters);
+
+    dispatcher
+        .dispatch(
+            envelope("conversation.conversation.updated", conversationId.toString(), Map.of()))
+        .block();
+    dispatcher.dispatch(envelope("conversation.conversation.updated", null, Map.of())).block();
+    dispatcher.dispatch(envelope("message.status", "bad-uuid", Map.of())).block();
+
+    UUID presenceId = UUID.randomUUID();
+    io.phoenixseal.contracts.event.UserPresenceV1 presence =
+        new io.phoenixseal.contracts.event.UserPresenceV1(presenceId, "ONLINE", Instant.now());
+    when(users.getContactStatus(presenceId, userId)).thenThrow(new RuntimeException("down"));
+    dispatcher.dispatch(envelope("user.presence", null, presence)).block();
+    verify(socket, org.mockito.Mockito.never()).send(org.mockito.ArgumentMatchers.any());
+  }
+
+  private io.phoenixseal.contracts.event.EventEnvelope<Object> envelope(
+      String type, String conversationId, Object payload) {
+    return io.phoenixseal.contracts.event.EventEnvelope.<Object>builder()
+        .eventId(UUID.randomUUID().toString())
+        .type(type)
+        .version(1)
+        .occurredAt(Instant.now().minusSeconds(1).toString())
+        .conversationId(conversationId)
+        .payload(payload)
+        .build();
   }
 
   private WebSocketSession openSession() {
