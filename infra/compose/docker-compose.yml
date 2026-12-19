@@ -168,6 +168,105 @@ services:
       timeout: 5s
       retries: 10
 
+  conversation-service:
+    build:
+      context: ../../
+      dockerfile: services/conversation-service/Dockerfile
+    container_name: phoenixseal-conversation-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/phoenixseal_conversation
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-phoenixseal}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-phoenixseal}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: redpanda:29092
+      USER_SERVICE_BASE_URL: http://user-service:8082
+    ports:
+      - "8085:8085"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8085/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  message-service:
+    build:
+      context: ../../
+      dockerfile: services/message-service/Dockerfile
+    container_name: phoenixseal-message-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/phoenixseal_message
+      POSTGRES_USER: ${POSTGRES_USER:-phoenixseal}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-phoenixseal}
+      PHOENIXSEAL_KAFKA_BOOTSTRAP_SERVERS: redpanda:29092
+    ports:
+      - "8084:8084"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8084/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  retention-worker:
+    build:
+      context: ../../
+      dockerfile: services/retention-worker/Dockerfile
+    container_name: phoenixseal-retention-worker
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      PHOENIXSEAL_MESSAGE_SERVICE_URI: http://message-service:8084
+    ports:
+      - "8087:8087"
+    depends_on:
+      message-service:
+        condition: service_healthy
+
+  gateway:
+    build:
+      context: ../../
+      dockerfile: services/gateway/Dockerfile
+    container_name: phoenixseal-gateway
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      PHOENIXSEAL_USER_SERVICE_URI: http://user-service:8082
+      PHOENIXSEAL_CONVERSATION_SERVICE_URI: http://conversation-service:8085
+      PHOENIXSEAL_PRESENCE_SERVICE_URI: http://presence-service:8083
+      PHOENIXSEAL_KAFKA_BOOTSTRAP_SERVERS: redpanda:29092
+      PHOENIXSEAL_KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/phoenixseal/protocol/openid-connect/certs
+      PHOENIXSEAL_KEYCLOAK_ISSUER_URI: http://keycloak:8080/realms/phoenixseal
+    ports:
+      - "8080:8080"
+    depends_on:
+      keycloak:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+      conversation-service:
+        condition: service_healthy
+      message-service:
+        condition: service_healthy
+      presence-service:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
 volumes:
   postgres_data:
   redis_data:

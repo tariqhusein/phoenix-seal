@@ -5,6 +5,8 @@ CREATE TABLE IF NOT EXISTS users (
     user_id UUID NOT NULL PRIMARY KEY,
     username VARCHAR(100) NOT NULL UNIQUE,
     display_name VARCHAR(200),
+    about VARCHAR(500),
+    avatar_url VARCHAR(1000),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -38,3 +40,20 @@ CREATE TABLE IF NOT EXISTS contacts (
 CREATE INDEX IF NOT EXISTS idx_contacts_user_id ON contacts(user_id);
 CREATE INDEX IF NOT EXISTS idx_contacts_contact_user_id ON contacts(contact_user_id);
 CREATE INDEX IF NOT EXISTS idx_contacts_status ON contacts(status);
+
+CREATE TABLE IF NOT EXISTS contact_settings (
+    user_id UUID NOT NULL PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
+    mutual_approval BOOLEAN NOT NULL DEFAULT FALSE,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS blocks (
+    id BIGSERIAL PRIMARY KEY,
+    user_id UUID NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    blocked_user_id UUID NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    blocked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (user_id, blocked_user_id),
+    CHECK (user_id <> blocked_user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_blocks_user_id ON blocks(user_id);

@@ -11,7 +11,11 @@ spring:
             - id: presence-service
               uri: "${phoenixseal.routes.presence-service-uri:http://localhost:8083}"
               predicates:
-                - Path=/api/v1/devices/**,/api/v1/users/{userId}/presence,/api/v1/contacts/presence
+                - Path=/api/v1/devices/{deviceId}/heartbeat,/api/v1/users/{userId}/presence,/api/v1/contacts/presence
+            - id: user-service-identity
+              uri: "${phoenixseal.routes.user-service-uri:http://localhost:8082}"
+              predicates:
+                - Path=/api/v1/contacts/**,/api/v1/blocks/**,/api/v1/devices/**
             - id: key-service
               uri: http://localhost:8081
               predicates:
@@ -23,9 +27,9 @@ spring:
             - id: message-service-messages
               uri: http://localhost:8084
               predicates:
-                - Path=/api/v1/messages
+                - Path=/api/v1/messages,/api/v1/messages/**
             - id: message-service-conversations
-              uri: http://localhost:8084
+              uri: "${phoenixseal.routes.conversation-service-uri:http://localhost:8085}"
               predicates:
                 - Path=/api/v1/conversations/**
   kafka:
@@ -69,7 +73,7 @@ phoenixseal:
   routes:
     user-service-uri: ${PHOENIXSEAL_USER_SERVICE_URI:http://localhost:8082}
     presence-service-uri: ${PHOENIXSEAL_PRESENCE_SERVICE_URI:http://localhost:8083}
-    conversation-service-uri: ${PHOENIXSEAL_CONVERSATION_SERVICE_URI:http://localhost:8083}
+    conversation-service-uri: ${PHOENIXSEAL_CONVERSATION_SERVICE_URI:http://localhost:8085}
   realtime:
     websocket:
       ping-interval-seconds: 30
@@ -86,9 +90,9 @@ phoenixseal:
         - message.created.v1
         - message.status.v1
         - message.deleted.v1
-        - conversation.conversation.created.v1
-        - conversation.conversation.updated.v1
-        - conversation.conversation.retention.updated.v1
+        - conversation.created.v1
+        - conversation.updated.v1
+        - conversation.retention.updated.v1
         - conversation.participant.added.v1
         - conversation.participant.removed.v1
         - conversation.participant.left.v1
@@ -97,4 +101,4 @@ phoenixseal:
         - conversation.record.declined.v1
         - conversation.record.revoked.v1
         - conversation.create.blocked.v1
-        - presence.events
+        - user.presence.v1

@@ -2,6 +2,7 @@ package io.phoenixseal.user.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -85,10 +86,12 @@ class MeControllerTest {
   }
 
   @Test
-  void profile_returns404() throws Exception {
+  void profile_withoutPersistedUser_returnsEmptyProfile() throws Exception {
     UserContext.set("user-123", "corr-456");
 
-    mockMvc.perform(get("/api/v1/me/profile")).andExpect(status().isNotFound());
+    mockMvc.perform(get("/api/v1/me/profile"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.displayName").doesNotExist());
   }
 
   /** Response record for deserialization. */

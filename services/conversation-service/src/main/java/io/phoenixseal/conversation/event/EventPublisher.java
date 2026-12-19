@@ -121,7 +121,9 @@ public class EventPublisher {
      * Generic event publishing helper.
      */
     private <T> void publishEvent(String topicSuffix, String eventType, UUID conversationId, T payload) {
-        String topic = topicPrefix + "." + topicSuffix;
+        String topic = topicPrefix == null || topicPrefix.isBlank()
+                ? topicSuffix
+                : topicPrefix + "." + topicSuffix;
         String eventId = UUID.randomUUID().toString();
         String correlationId = CorrelationIdHolder.get();
         String occurredAt = OffsetDateTime.now().toString();

@@ -42,5 +42,5 @@ phoenixseal:
       enabled: ${PHOENIXSEAL_DEV_SEED:false}
     retention:
       chunk-size: 500
-      conversation-created-topic: conversation.conversation.created.v1
-      conversation-retention-updated-topic: conversation.conversation.retention.updated.v1
+      conversation-created-topic: conversation.created.v1
+      conversation-retention-updated-topic: conversation.retention.updated.v1

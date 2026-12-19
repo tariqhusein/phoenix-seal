@@ -30,8 +30,11 @@ CREATE TABLE record_request (
   status VARCHAR(20) NOT NULL DEFAULT 'REQUESTED', -- REQUESTED, APPROVED, DECLINED, REVOKED
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   resolved_at TIMESTAMPTZ,
-  UNIQUE (conversation_id, requester_id) WHERE status IN ('REQUESTED', 'APPROVED')
 );
+
+CREATE UNIQUE INDEX uq_record_request_active
+  ON record_request (conversation_id, requester_id)
+  WHERE status IN ('REQUESTED', 'APPROVED');
 
 -- Config (for participant limit)
 CREATE TABLE conversation_config (

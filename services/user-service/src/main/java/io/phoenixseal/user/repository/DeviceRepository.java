@@ -16,6 +16,10 @@ public interface DeviceRepository extends R2dbcRepository<Device, UUID> {
   @Query("SELECT * FROM devices WHERE user_id = :userId")
   Flux<Device> findByUserId(@Param("userId") UUID userId);
 
+  /** Finds the oldest device for primary-device cascade rules. */
+  @Query("SELECT * FROM devices WHERE user_id = :userId ORDER BY created_at ASC LIMIT 1")
+  Mono<Device> findPrimaryByUserId(@Param("userId") UUID userId);
+
   /** Finds a device by device ID. */
   @Query("SELECT * FROM devices WHERE device_id = :deviceId")
   Mono<Device> findByDeviceId(@Param("deviceId") UUID deviceId);
