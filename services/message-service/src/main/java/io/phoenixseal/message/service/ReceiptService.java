@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.phoenixseal.common.web.RequestRejectedException;
 import io.phoenixseal.contracts.event.EventEnvelope;
 import io.phoenixseal.contracts.event.MessageStatusV1;
+import io.phoenixseal.contracts.message.MessageStatusResponse;
+import io.phoenixseal.message.client.UserServiceClient;
 import io.phoenixseal.message.domain.Message;
 import io.phoenixseal.message.domain.Receipt;
 import io.phoenixseal.message.repository.ConversationMemberRefRepository;
@@ -13,6 +15,8 @@ import io.phoenixseal.message.repository.ReceiptRepository;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -23,11 +27,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Handles device receipts and user status derivation. */
+/** Handles device receipts and per-recipient user status derivation. */
 @Service
 public class ReceiptService {
-
-  private static final int MAX_BATCH_SIZE = 50;
 
   private final ReceiptRepository receipts;
   private final MessageRepository messages;
@@ -35,6 +37,7 @@ public class ReceiptService {
   private final JdbcTemplate jdbc;
   private final ObjectMapper objectMapper;
   private final OutboxRelay outbox;
+  private final UserServiceClient userServiceClient;
 
   /**
    * Creates a new ReceiptService.
@@ -45,6 +48,7 @@ public class ReceiptService {
    * @param jdbc JDBC template
    * @param objectMapper JSON mapper
    * @param outbox outbox relay
+   * @param userServiceClient internal user-service client used to resolve device ownership
    */
   public ReceiptService(
       ReceiptRepository receipts,
@@ -52,20 +56,22 @@ public class ReceiptService {
       ConversationMemberRefRepository members,
       JdbcTemplate jdbc,
       ObjectMapper objectMapper,
-      OutboxRelay outbox) {
+      OutboxRelay outbox,
+      UserServiceClient userServiceClient) {
     this.receipts = receipts;
     this.messages = messages;
     this.members = members;
     this.jdbc = jdbc;
     this.objectMapper = objectMapper;
     this.outbox = outbox;
+    this.userServiceClient = userServiceClient;
   }
 
   /**
-   * Posts a device receipt. Idempotent upsert by (deviceId, conversationId, messageSeq,
-   * clientMessageId). Emits message.status.v1 only on user status transition.
+   * Posts a device receipt. Idempotent upsert by (deviceId, conversationId, messageSeq), reusing
+   * the fanout PENDING row when present. Emits message.status.v1 only on a user status transition.
    *
-   * @return the receipt (new or existing) and whether it was created
+   * @return the receipt (new or existing) and whether it was created or transitioned status
    */
   @Transactional
   public ReceiptResult postReceipt(
@@ -77,19 +83,15 @@ public class ReceiptService {
       UUID callerUserId,
       String correlationId) {
 
-    // Validate message exists
     if (!messages.existsByConversationIdAndSeq(conversationId, messageSeq)) {
-      throw new RequestRejectedException(
-          404, "not-found", "Unknown message", null);
+      throw new RequestRejectedException(404, "not-found", "Unknown message", null);
     }
 
-    // Validate caller is a participant
     if (!members.existsByConversationIdAndUserId(conversationId, callerUserId)) {
       throw new RequestRejectedException(
           403, "not-participant", "Caller is not a participant", null);
     }
 
-    // Validate status value
     if (status == null) {
       throw new RequestRejectedException(
           400, "invalid-receipt-status", "Status must be DELIVERED or READ", null);
@@ -99,21 +101,20 @@ public class ReceiptService {
           400, "invalid-receipt-status", "Cannot post PENDING receipt", null);
     }
 
-    // Idempotent upsert
-    Optional<Receipt> existing = receipts
-        .findByDeviceIdAndConversationIdAndMessageSeqAndClientMessageId(
-            deviceId, conversationId, messageSeq, clientMessageId);
+    Optional<Receipt> existingOpt =
+        receipts.findByDeviceIdAndConversationIdAndMessageSeq(deviceId, conversationId, messageSeq);
 
     Receipt receipt;
     boolean created;
-    if (existing.isPresent()) {
-      receipt = existing.get();
+    if (existingOpt.isPresent()) {
+      receipt = existingOpt.get();
       created = false;
-      // Ignore status regression (READ -> DELIVERED)
+      // Ignore same-status replays and regressions (READ -> DELIVERED) with no save or event.
       if (receipt.getStatus().compareTo(status) >= 0) {
         return new ReceiptResult(receipt, false, false);
       }
       receipt.setStatus(status);
+      receipt.setClientMessageId(clientMessageId);
       receipt = receipts.save(receipt);
     } else {
       receipt = new Receipt();
@@ -127,68 +128,91 @@ public class ReceiptService {
       created = true;
     }
 
-    // Derive user status and emit event if transitioned
-    boolean statusTransitioned = deriveAndEmitUserStatus(receipt, correlationId);
-
+    boolean statusTransitioned = deriveAndEmitUserStatus(receipt, callerUserId, correlationId);
     return new ReceiptResult(receipt, created, statusTransitioned);
   }
 
   /**
-   * Derives user status from all device receipts for this user+message.
-   * Emits message.status.v1 only on transition PENDING->DELIVERED->READ.
+   * Derives each recipient's status from only that recipient's device receipts. Emits
+   * message.status.v1 for each recipient whose status advances (PENDING -> DELIVERED -> READ).
    */
-  private boolean deriveAndEmitUserStatus(Receipt deviceReceipt, String correlationId) {
-    // Get all receipts for this conversation+message
-    List<Receipt> allReceipts = receipts.findByConversationIdAndMessageSeq(
-        deviceReceipt.getConversationId(),
-        deviceReceipt.getMessageSeq());
-
-    // Find the message to get sender
-    var messageOpt = messages.findByConversationIdAndSeq(
-        deviceReceipt.getConversationId(),
-        deviceReceipt.getMessageSeq());
+  private boolean deriveAndEmitUserStatus(
+      Receipt triggerReceipt, UUID triggerUserId, String correlationId) {
+    Optional<Message> messageOpt =
+        messages.findByConversationIdAndSeq(
+            triggerReceipt.getConversationId(), triggerReceipt.getMessageSeq());
     if (messageOpt.isEmpty()) {
       return false;
     }
-    var message = messageOpt.get();
+    Message message = messageOpt.get();
 
-    // Get all participant user IDs
-    List<UUID> participantUserIds = members.findUserIdsByConversationId(
-        deviceReceipt.getConversationId());
+    List<Receipt> allReceipts =
+        receipts.findByConversationIdAndMessageSeq(
+            triggerReceipt.getConversationId(), triggerReceipt.getMessageSeq());
+    Map<UUID, List<Receipt>> receiptsByUser =
+        groupByOwner(allReceipts, triggerReceipt.getDeviceId(), triggerUserId);
 
+    List<UUID> participantUserIds =
+        members.findUserIdsByConversationId(triggerReceipt.getConversationId());
     boolean anyTransitioned = false;
 
-    // For each recipient user (exclude sender), derive their status
     for (UUID userId : participantUserIds) {
       if (userId.equals(message.getSenderUserId())) {
-        continue; // Skip sender
+        continue;
       }
+      List<Receipt> userReceipts = receiptsByUser.getOrDefault(userId, List.of());
+      Receipt.ReceiptStatus userStatus = deriveUserStatusFromReceipts(userReceipts);
 
-      // Get all receipts for this user's devices
-      // In a real system, we'd have a device->user mapping
-      // For this implementation, we'll use a simplified approach:
-      // we track user status in a separate table or derive from device receipts
-      // Here we'll derive from all receipts (this is a simplification)
-
-      Receipt.ReceiptStatus userStatus = deriveUserStatusFromReceipts(allReceipts);
-
-      // Check if status changed
-      Receipt.ReceiptStatus previousStatus = getPreviousUserStatus(
-          userId,
-          deviceReceipt.getConversationId(),
-          deviceReceipt.getMessageSeq());
+      Receipt.ReceiptStatus previousStatus =
+          getPreviousUserStatus(
+              userId, triggerReceipt.getConversationId(), triggerReceipt.getMessageSeq());
       if (userStatus.compareTo(previousStatus) > 0) {
-        // Status improved, emit event
         emitStatusEvent(
-            userId, deviceReceipt, previousStatus, userStatus, allReceipts, correlationId);
-        // Update stored user status
+            userId,
+            triggerReceipt,
+            previousStatus,
+            userStatus,
+            userReceipts,
+            correlationId);
         setUserStatus(
-            userId, deviceReceipt.getConversationId(), deviceReceipt.getMessageSeq(), userStatus);
+            userId,
+            triggerReceipt.getConversationId(),
+            triggerReceipt.getMessageSeq(),
+            userStatus);
         anyTransitioned = true;
       }
     }
-
     return anyTransitioned;
+  }
+
+  /**
+   * Maps every receipt to its owning recipient. The triggering device is attributed to the
+   * authenticated caller; other devices are resolved through user-service's internal endpoint.
+   * Devices that cannot be resolved are left out rather than mixing recipients.
+   */
+  private Map<UUID, List<Receipt>> groupByOwner(
+      List<Receipt> allReceipts, UUID triggerDeviceId, UUID triggerUserId) {
+    Map<UUID, UUID> deviceOwners = new HashMap<>();
+    if (triggerDeviceId != null && triggerUserId != null) {
+      deviceOwners.put(triggerDeviceId, triggerUserId);
+    }
+    for (Receipt receipt : allReceipts) {
+      UUID deviceId = receipt.getDeviceId();
+      if (deviceId == null || deviceOwners.containsKey(deviceId)) {
+        continue;
+      }
+      userServiceClient.findDeviceOwner(deviceId).ifPresent(owner -> deviceOwners.put(deviceId, owner));
+    }
+
+    Map<UUID, List<Receipt>> byUser = new LinkedHashMap<>();
+    for (Receipt receipt : allReceipts) {
+      UUID owner = deviceOwners.get(receipt.getDeviceId());
+      if (owner == null) {
+        continue;
+      }
+      byUser.computeIfAbsent(owner, ignored -> new ArrayList<>()).add(receipt);
+    }
+    return byUser;
   }
 
   private Receipt.ReceiptStatus deriveUserStatusFromReceipts(List<Receipt> receipts) {
@@ -203,11 +227,9 @@ public class ReceiptService {
 
   private Receipt.ReceiptStatus getPreviousUserStatus(
       UUID userId, UUID conversationId, Long messageSeq) {
-    // In a full implementation, we'd have a user_message_status table
-    // For now, we'll use a simple in-memory approach or query the receipts
-    // and assume PENDING as initial state
-    String sql = "SELECT status FROM user_message_status "
-        + "WHERE user_id = ? AND conversation_id = ? AND message_seq = ?";
+    String sql =
+        "SELECT status FROM user_message_status "
+            + "WHERE user_id = ? AND conversation_id = ? AND message_seq = ?";
     String statusStr;
     try {
       statusStr = jdbc.queryForObject(sql, String.class, userId, conversationId, messageSeq);
@@ -222,10 +244,11 @@ public class ReceiptService {
 
   private void setUserStatus(
       UUID userId, UUID conversationId, Long messageSeq, Receipt.ReceiptStatus status) {
-    String sql = "INSERT INTO user_message_status (user_id, conversation_id, message_seq, "
-        + "status, updated_at) VALUES (?, ?, ?, ?::receipt_status, now()) "
-        + "ON CONFLICT (user_id, conversation_id, message_seq) "
-        + "DO UPDATE SET status = ?::receipt_status, updated_at = now()";
+    String sql =
+        "INSERT INTO user_message_status (user_id, conversation_id, message_seq, "
+            + "status, updated_at) VALUES (?, ?, ?, ?::receipt_status, now()) "
+            + "ON CONFLICT (user_id, conversation_id, message_seq) "
+            + "DO UPDATE SET status = ?::receipt_status, updated_at = now()";
     jdbc.update(sql, userId, conversationId, messageSeq, status.name(), status.name());
   }
 
@@ -234,21 +257,24 @@ public class ReceiptService {
       Receipt triggerReceipt,
       Receipt.ReceiptStatus previousStatus,
       Receipt.ReceiptStatus newStatus,
-      List<Receipt> allReceipts,
+      List<Receipt> userReceipts,
       String correlationId) {
 
-    List<MessageStatusV1.DeviceStatus> deviceStatuses = allReceipts.stream()
-        .map(
-            r -> {
-              MessageStatusV1.DeviceStatus ds = new MessageStatusV1.DeviceStatus();
-              ds.setDeviceId(r.getDeviceId().toString());
-              ds.setStatus(r.getStatus().name());
-              return ds;
-            })
-        .collect(Collectors.toList());
+    List<MessageStatusV1.DeviceStatus> deviceStatuses =
+        userReceipts.stream()
+            .sorted(Comparator.comparing(r -> r.getDeviceId().toString()))
+            .map(
+                r -> {
+                  MessageStatusV1.DeviceStatus ds = new MessageStatusV1.DeviceStatus();
+                  ds.setDeviceId(r.getDeviceId().toString());
+                  ds.setStatus(r.getStatus().name());
+                  return ds;
+                })
+            .collect(Collectors.toList());
 
     MessageStatusV1 payload = new MessageStatusV1();
     payload.setUserId(userId.toString());
+    payload.setTriggeringDeviceId(triggerReceipt.getDeviceId().toString());
     payload.setConversationId(triggerReceipt.getConversationId().toString());
     payload.setMessageSeq(triggerReceipt.getMessageSeq());
     payload.setPreviousStatus(previousStatus.name());
@@ -257,7 +283,7 @@ public class ReceiptService {
 
     try {
       EventEnvelope<MessageStatusV1> envelope = EventEnvelope.of(payload);
-      envelope.setEventId(java.util.UUID.randomUUID().toString());
+      envelope.setEventId(UUID.randomUUID().toString());
       envelope.setType("message.status");
       envelope.setVersion(1);
       envelope.setOccurredAt(SendService.format(Instant.now()));
@@ -272,18 +298,14 @@ public class ReceiptService {
     }
   }
 
-  /**
-   * Gets the per-recipient status for a message (sender only).
-   */
+  /** Gets the per-recipient status for a message (sender only). */
   @Transactional(readOnly = true)
-  public io.phoenixseal.contracts.message.MessageStatusResponse getMessageStatus(
+  public MessageStatusResponse getMessageStatus(
       UUID conversationId, Long messageSeq, UUID senderUserId) {
 
-    // Validate message exists and caller is sender
     var messageOpt = messages.findByConversationIdAndSeq(conversationId, messageSeq);
     if (messageOpt.isEmpty()) {
-      throw new RequestRejectedException(
-          404, "not-found", "Unknown message", null);
+      throw new RequestRejectedException(404, "not-found", "Unknown message", null);
     }
     var message = messageOpt.get();
     if (!message.getSenderUserId().equals(senderUserId)) {
@@ -291,52 +313,39 @@ public class ReceiptService {
           403, "forbidden", "Only the sender can read message status", null);
     }
 
-    // Get all receipts for this message
-    List<Receipt> allReceipts = receipts.findByConversationIdAndMessageSeq(
-        conversationId, messageSeq);
+    List<Receipt> allReceipts = receipts.findByConversationIdAndMessageSeq(conversationId, messageSeq);
+    Map<UUID, List<Receipt>> receiptsByUser = groupByOwner(allReceipts, null, null);
 
-    // Get all participant user IDs
     List<UUID> participantUserIds = members.findUserIdsByConversationId(conversationId);
 
-    io.phoenixseal.contracts.message.MessageStatusResponse response =
-        new io.phoenixseal.contracts.message.MessageStatusResponse();
+    MessageStatusResponse response = new MessageStatusResponse();
     response.setConversationId(conversationId);
     response.setMessageSeq(messageSeq);
 
-    List<io.phoenixseal.contracts.message.MessageStatusResponse.RecipientStatus> recipients =
-        new ArrayList<>();
-
+    List<MessageStatusResponse.RecipientStatus> recipients = new ArrayList<>();
     for (UUID userId : participantUserIds) {
       if (userId.equals(senderUserId)) {
-        continue; // Skip sender
+        continue;
       }
+      List<Receipt> userReceipts = receiptsByUser.getOrDefault(userId, List.of());
+      Receipt.ReceiptStatus userStatus = deriveUserStatusFromReceipts(userReceipts);
 
-      // Get receipts for this user's devices
-      // In a real system, we'd filter by device->user mapping
-      // For now, we'll show all receipts (simplified)
-
-      Receipt.ReceiptStatus userStatus = getPreviousUserStatus(userId, conversationId, messageSeq);
-      if (userStatus == Receipt.ReceiptStatus.PENDING && !allReceipts.isEmpty()) {
-        userStatus = deriveUserStatusFromReceipts(allReceipts);
-      }
-
-      io.phoenixseal.contracts.message.MessageStatusResponse.RecipientStatus recipientStatus =
-          new io.phoenixseal.contracts.message.MessageStatusResponse.RecipientStatus();
+      MessageStatusResponse.RecipientStatus recipientStatus =
+          new MessageStatusResponse.RecipientStatus();
       recipientStatus.setUserId(userId);
       recipientStatus.setUserStatus(userStatus.name());
 
-      List<io.phoenixseal.contracts.message.MessageStatusResponse.DeviceStatus> deviceStatuses =
-          allReceipts.stream()
+      List<MessageStatusResponse.DeviceStatus> deviceStatuses =
+          userReceipts.stream()
+              .sorted(Comparator.comparing(r -> r.getDeviceId().toString()))
               .map(
                   r -> {
-                    io.phoenixseal.contracts.message.MessageStatusResponse.DeviceStatus ds =
-                        new io.phoenixseal.contracts.message.MessageStatusResponse.DeviceStatus();
+                    MessageStatusResponse.DeviceStatus ds = new MessageStatusResponse.DeviceStatus();
                     ds.setDeviceId(r.getDeviceId());
                     ds.setStatus(r.getStatus().name());
                     return ds;
                   })
               .collect(Collectors.toList());
-
       recipientStatus.setDeviceStatuses(deviceStatuses);
       recipients.add(recipientStatus);
     }
@@ -345,9 +354,7 @@ public class ReceiptService {
     return response;
   }
 
-  /**
-   * Result of posting a receipt.
-   */
+  /** Result of posting a receipt. */
   public static class ReceiptResult {
     private final Receipt receipt;
     private final boolean created;
