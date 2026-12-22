@@ -298,4 +298,28 @@ class ReceiptServiceTest {
           assertThat(r.getDeviceStatuses()).hasSize(2);
         });
   }
+
+  @Test
+  void getMessageStatus_unresolvedDeviceOwner_returnsPendingWithoutDeviceStatuses() {
+    Message msg = createMessage();
+    when(messages.findByConversationIdAndSeq(CONVERSATION_ID, MESSAGE_SEQ))
+        .thenReturn(Optional.of(msg));
+    when(members.findUserIdsByConversationId(CONVERSATION_ID))
+        .thenReturn(List.of(SENDER_ID, USER_ID));
+    Receipt receipt = createReceipt(Receipt.ReceiptStatus.DELIVERED);
+    when(receipts.findByConversationIdAndMessageSeq(CONVERSATION_ID, MESSAGE_SEQ))
+        .thenReturn(List.of(receipt));
+    when(userServiceClient.findDeviceOwner(DEVICE_ID)).thenReturn(Optional.empty());
+
+    io.phoenixseal.contracts.message.MessageStatusResponse response =
+        service.getMessageStatus(CONVERSATION_ID, MESSAGE_SEQ, SENDER_ID);
+
+    assertThat(response.getRecipients())
+        .singleElement()
+        .satisfies(r -> {
+          assertThat(r.getUserId()).isEqualTo(USER_ID);
+          assertThat(r.getUserStatus()).isEqualTo("PENDING");
+          assertThat(r.getDeviceStatuses()).isEmpty();
+        });
+  }
 }
