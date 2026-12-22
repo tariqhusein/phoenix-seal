@@ -102,62 +102,126 @@ public class PresenceDerivationService {
   /**
    * Updates the presence state for a user and emits an event if there's a transition. Uses
    * hysteresis to prevent flapping at TTL boundaries.
+   *
+   * <p>Hysteresis behavior:
+   * <ul>
+   *   <li>ONLINE transitions are immediate (no hysteresis) to meet the 5s ONLINE detection target.
+   *   <li>OFFLINE transitions require {@code hysteresisCycles} consecutive OFFLINE samples to
+   *       prevent flap at TTL boundaries.
+   *   <li>An absent presence state row is treated as "no emitted state" — the first ONLINE
+   *       derivation emits immediately.
+   * </ul>
    */
   private Mono<Void> updatePresenceState(UUID userId, String derivedPresence, Instant now) {
+    // Handle absent state row first: no emitted state exists
     return presenceStateRepository
         .findByUserId(userId)
-        .defaultIfEmpty(new UserPresenceState(userId, derivedPresence, now))
         .flatMap(
-            currentState -> {
-              String currentPresence = currentState.getPresence();
-
-              if (currentPresence.equals(derivedPresence)) {
-                // Same state - increment consecutive count, update last_derived_at
-                int newCount = currentState.getConsecutiveSameStateCount() + 1;
-                return presenceStateRepository
-                    .upsertPresenceState(
-                        userId,
-                        derivedPresence,
-                        currentState.getLastEmittedAt(),
-                        now,
-                        newCount,
-                        now)
-                    .then();
-              } else {
-                // State changed - check hysteresis
-                if (currentState.getConsecutiveSameStateCount() >= hysteresisCycles) {
-                  // Enough consecutive cycles in new state - emit transition
-                  log.info(
-                      "Presence transition for user {}: {} -> {}",
-                      userId,
-                      currentPresence,
-                      derivedPresence);
-                  return emitPresenceEvent(userId, derivedPresence, now)
-                      .then(
-                          presenceStateRepository.upsertPresenceState(
-                              userId,
-                              derivedPresence,
-                              now, // last_emitted_at updated
-                              now,
-                              1, // reset consecutive count
-                              now))
-                      .then();
-                } else {
-                  // Not enough consecutive cycles - keep current emitted state but update derived
-                  int newCount = currentState.getConsecutiveSameStateCount() + 1;
-                  return presenceStateRepository
-                      .upsertPresenceState(
-                          userId,
-                          currentPresence, // keep emitted state
-                          currentState.getLastEmittedAt(),
-                          now,
-                          newCount,
-                          now)
-                      .then();
-                }
-              }
-            })
+            currentState -> handleExistingState(currentState, derivedPresence, now))
+        .switchIfEmpty(handleAbsentState(userId, derivedPresence, now))
         .as(transactionalOperator::transactional);
+  }
+
+  /** Handles update when a presence state row already exists. */
+  private Mono<Void> handleExistingState(
+      UserPresenceState currentState, String derivedPresence, Instant now) {
+    String currentPresence = currentState.getPresence();
+
+    if (currentPresence.equals(derivedPresence)) {
+      // Same state - increment consecutive derived count, update last_derived_at
+      int newCount = currentState.getConsecutiveSameStateCount() + 1;
+      return presenceStateRepository
+          .upsertPresenceState(
+              currentState.getUserId(),
+              derivedPresence,
+              currentState.getLastEmittedAt(),
+              now,
+              newCount,
+              now)
+          .then();
+    } else {
+      // State changed - check hysteresis
+      // Repurpose consecutiveSameStateCount to mean "consecutive samples of the
+      // derived state". On transition, reset to 1. Hysteresis applies ONLY when
+      // derived is OFFLINE.
+      if ("ONLINE".equals(derivedPresence)) {
+        // ONLINE transition is immediate - emit event
+        log.info(
+            "Presence transition for user {}: {} -> {}",
+            currentState.getUserId(),
+            currentPresence,
+            derivedPresence);
+        return emitPresenceEvent(currentState.getUserId(), derivedPresence, now)
+            .then(
+                presenceStateRepository
+                    .upsertPresenceState(
+                        currentState.getUserId(),
+                        derivedPresence,
+                        now, // last_emitted_at updated
+                        now,
+                        1, // reset consecutive derived count
+                        now)
+                    .then());
+      } else {
+        // Candidate is OFFLINE - apply hysteresis
+        int newDerivedCount = currentState.getConsecutiveSameStateCount() + 1;
+        if (newDerivedCount >= hysteresisCycles) {
+          // Enough consecutive OFFLINE samples - emit transition
+          log.info(
+              "Presence transition for user {}: {} -> {}",
+              currentState.getUserId(),
+              currentPresence,
+              derivedPresence);
+          return emitPresenceEvent(currentState.getUserId(), derivedPresence, now)
+              .then(
+                  presenceStateRepository
+                      .upsertPresenceState(
+                          currentState.getUserId(),
+                          derivedPresence,
+                          now, // last_emitted_at updated
+                          now,
+                          1, // reset consecutive derived count
+                          now)
+                      .then());
+        } else {
+          // Not enough consecutive OFFLINE samples - keep current emitted state
+          return presenceStateRepository
+              .upsertPresenceState(
+                  currentState.getUserId(),
+                  currentPresence, // keep emitted state
+                  currentState.getLastEmittedAt(),
+                  now,
+                  newDerivedCount,
+                  now)
+              .then();
+        }
+      }
+    }
+  }
+
+  /** Handles the case where no presence state row exists yet. */
+  private Mono<Void> handleAbsentState(UUID userId, String derivedPresence, Instant now) {
+    if ("ONLINE".equals(derivedPresence)) {
+      // First heartbeat for a new user - emit ONLINE immediately
+      log.info("Presence transition for user {}: <none> -> {}", userId, derivedPresence);
+      return emitPresenceEvent(userId, derivedPresence, now)
+          .then(
+              presenceStateRepository
+                  .upsertPresenceState(
+                      userId,
+                      derivedPresence,
+                      now, // last_emitted_at
+                      now, // last_derived_at
+                      1, // consecutive derived count starts at 1
+                      now)
+                  .then());
+    } else {
+      // No state and derived OFFLINE - shouldn't happen for heartbeat-triggered,
+      // but handle gracefully: store state without emitting
+      return presenceStateRepository
+          .upsertPresenceState(userId, derivedPresence, now, now, 1, now)
+          .then();
+    }
   }
 
   /** Emits a user.presence.v1 event to the outbox. */

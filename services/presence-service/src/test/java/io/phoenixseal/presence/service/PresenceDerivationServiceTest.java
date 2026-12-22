@@ -163,11 +163,21 @@ class PresenceDerivationServiceTest {
             eq("ONLINE"),
             any(Instant.class),
             any(Instant.class),
-            anyInt(),
+            eq(1), // consecutive derived count starts at 1
             any(Instant.class)))
         .thenReturn(Mono.just(1));
 
+    when(outboxRepository.save(any(PresenceOutbox.class)))
+        .thenReturn(Mono.just(new PresenceOutbox("user.presence.v1", "{}")));
+
     StepVerifier.create(derivationService.derivePresenceForUser(userId)).verifyComplete();
+
+    // New user's first heartbeat emits ONLINE event
+    org.mockito.Mockito.verify(outboxRepository).save(
+        org.mockito.ArgumentMatchers.argThat(
+            outbox ->
+                outbox.getEventType().equals("user.presence.v1")
+                    && outbox.getPayload().contains("\"newPresence\":\"ONLINE\"")));
   }
 
   @Test
