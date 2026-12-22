@@ -201,7 +201,9 @@ public class ReceiptService {
       if (deviceId == null || deviceOwners.containsKey(deviceId)) {
         continue;
       }
-      userServiceClient.findDeviceOwner(deviceId).ifPresent(owner -> deviceOwners.put(deviceId, owner));
+      userServiceClient
+          .findDeviceOwner(deviceId)
+          .ifPresent(owner -> deviceOwners.put(deviceId, owner));
     }
 
     Map<UUID, List<Receipt>> byUser = new LinkedHashMap<>();
@@ -313,7 +315,8 @@ public class ReceiptService {
           403, "forbidden", "Only the sender can read message status", null);
     }
 
-    List<Receipt> allReceipts = receipts.findByConversationIdAndMessageSeq(conversationId, messageSeq);
+    List<Receipt> allReceipts =
+        receipts.findByConversationIdAndMessageSeq(conversationId, messageSeq);
     Map<UUID, List<Receipt>> receiptsByUser = groupByOwner(allReceipts, null, null);
 
     List<UUID> participantUserIds = members.findUserIdsByConversationId(conversationId);
@@ -340,7 +343,8 @@ public class ReceiptService {
               .sorted(Comparator.comparing(r -> r.getDeviceId().toString()))
               .map(
                   r -> {
-                    MessageStatusResponse.DeviceStatus ds = new MessageStatusResponse.DeviceStatus();
+                    MessageStatusResponse.DeviceStatus ds =
+                        new MessageStatusResponse.DeviceStatus();
                     ds.setDeviceId(r.getDeviceId());
                     ds.setStatus(r.getStatus().name());
                     return ds;

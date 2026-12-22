@@ -13,7 +13,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.phoenixseal.common.web.RequestRejectedException;
 import io.phoenixseal.contracts.event.EventEnvelope;
-import io.phoenixseal.contracts.event.MessageStatusV1;
+import io.phoenixseal.message.client.UserServiceClient;
 import io.phoenixseal.message.domain.Message;
 import io.phoenixseal.message.domain.Receipt;
 import io.phoenixseal.message.repository.ConversationMemberRefRepository;
@@ -38,6 +38,7 @@ class ReceiptServiceTest {
   private JdbcTemplate jdbc;
   private ObjectMapper objectMapper;
   private OutboxRelay outbox;
+  private UserServiceClient userServiceClient;
   private ReceiptService service;
 
   private static final UUID CONVERSATION_ID =
@@ -62,7 +63,10 @@ class ReceiptServiceTest {
     jdbc = mock(JdbcTemplate.class);
     objectMapper = new ObjectMapper();
     outbox = mock(OutboxRelay.class);
-    service = new ReceiptService(receipts, messages, members, jdbc, objectMapper, outbox);
+    userServiceClient = mock(UserServiceClient.class);
+    service =
+        new ReceiptService(
+            receipts, messages, members, jdbc, objectMapper, outbox, userServiceClient);
 
     // Default mocks
     when(messages.existsByConversationIdAndSeq(CONVERSATION_ID, MESSAGE_SEQ)).thenReturn(true);
@@ -145,8 +149,8 @@ class ReceiptServiceTest {
 
   @Test
   void postReceipt_newReceiptCreated_returnsCreated() {
-    when(receipts.findByDeviceIdAndConversationIdAndMessageSeqAndClientMessageId(
-        DEVICE_ID, CONVERSATION_ID, MESSAGE_SEQ, CLIENT_MESSAGE_ID))
+    when(receipts.findByDeviceIdAndConversationIdAndMessageSeq(
+        DEVICE_ID, CONVERSATION_ID, MESSAGE_SEQ))
         .thenReturn(Optional.empty());
     when(receipts.save(any(Receipt.class))).thenAnswer(inv -> inv.getArgument(0));
     when(messages.findByConversationIdAndSeq(CONVERSATION_ID, MESSAGE_SEQ))
@@ -170,8 +174,8 @@ class ReceiptServiceTest {
   @Test
   void postReceipt_idempotentReplay_returnsExisting() {
     Receipt existing = createReceipt(Receipt.ReceiptStatus.DELIVERED);
-    when(receipts.findByDeviceIdAndConversationIdAndMessageSeqAndClientMessageId(
-        DEVICE_ID, CONVERSATION_ID, MESSAGE_SEQ, CLIENT_MESSAGE_ID))
+    when(receipts.findByDeviceIdAndConversationIdAndMessageSeq(
+        DEVICE_ID, CONVERSATION_ID, MESSAGE_SEQ))
         .thenReturn(Optional.of(existing));
 
     ReceiptService.ReceiptResult result = service.postReceipt(
@@ -186,8 +190,8 @@ class ReceiptServiceTest {
   @Test
   void postReceipt_statusRegression_ignored() {
     Receipt existing = createReceipt(Receipt.ReceiptStatus.READ);
-    when(receipts.findByDeviceIdAndConversationIdAndMessageSeqAndClientMessageId(
-        DEVICE_ID, CONVERSATION_ID, MESSAGE_SEQ, CLIENT_MESSAGE_ID))
+    when(receipts.findByDeviceIdAndConversationIdAndMessageSeq(
+        DEVICE_ID, CONVERSATION_ID, MESSAGE_SEQ))
         .thenReturn(Optional.of(existing));
 
     ReceiptService.ReceiptResult result = service.postReceipt(
@@ -202,8 +206,8 @@ class ReceiptServiceTest {
   @Test
   void postReceipt_statusUpgrade_updatesAndEmitsEvent() {
     Receipt existing = createReceipt(Receipt.ReceiptStatus.DELIVERED);
-    when(receipts.findByDeviceIdAndConversationIdAndMessageSeqAndClientMessageId(
-        DEVICE_ID, CONVERSATION_ID, MESSAGE_SEQ, CLIENT_MESSAGE_ID))
+    when(receipts.findByDeviceIdAndConversationIdAndMessageSeq(
+        DEVICE_ID, CONVERSATION_ID, MESSAGE_SEQ))
         .thenReturn(Optional.of(existing));
     when(receipts.save(any(Receipt.class))).thenAnswer(inv -> inv.getArgument(0));
     when(messages.findByConversationIdAndSeq(CONVERSATION_ID, MESSAGE_SEQ))
@@ -227,8 +231,8 @@ class ReceiptServiceTest {
   @Test
   void postReceipt_sameStatusNoTransition_noEvent() {
     Receipt existing = createReceipt(Receipt.ReceiptStatus.READ);
-    when(receipts.findByDeviceIdAndConversationIdAndMessageSeqAndClientMessageId(
-        DEVICE_ID, CONVERSATION_ID, MESSAGE_SEQ, CLIENT_MESSAGE_ID))
+    when(receipts.findByDeviceIdAndConversationIdAndMessageSeq(
+        DEVICE_ID, CONVERSATION_ID, MESSAGE_SEQ))
         .thenReturn(Optional.of(existing));
 
     ReceiptService.ReceiptResult result = service.postReceipt(
@@ -277,6 +281,8 @@ class ReceiptServiceTest {
     r2.setDeviceId(OTHER_DEVICE_ID);
     when(receipts.findByConversationIdAndMessageSeq(CONVERSATION_ID, MESSAGE_SEQ))
         .thenReturn(List.of(r1, r2));
+    when(userServiceClient.findDeviceOwner(DEVICE_ID)).thenReturn(Optional.of(USER_ID));
+    when(userServiceClient.findDeviceOwner(OTHER_DEVICE_ID)).thenReturn(Optional.of(USER_ID));
 
     io.phoenixseal.contracts.message.MessageStatusResponse response =
         service.getMessageStatus(CONVERSATION_ID, MESSAGE_SEQ, SENDER_ID);
@@ -284,5 +290,12 @@ class ReceiptServiceTest {
     assertThat(response.getConversationId()).isEqualTo(CONVERSATION_ID);
     assertThat(response.getMessageSeq()).isEqualTo(MESSAGE_SEQ);
     assertThat(response.getRecipients()).hasSize(2); // Two recipients (excluding sender)
+    assertThat(response.getRecipients())
+        .filteredOn(r -> r.getUserId().equals(USER_ID))
+        .singleElement()
+        .satisfies(r -> {
+          assertThat(r.getUserStatus()).isEqualTo("READ");
+          assertThat(r.getDeviceStatuses()).hasSize(2);
+        });
   }
 }
