@@ -225,7 +225,7 @@ public class PresenceDerivationService {
   }
 
   /** Emits a user.presence.v1 event to the outbox. */
-  private Mono<Void> emitPresenceEvent(UUID userId, String newPresence, Instant changedAt) {
+  Mono<Void> emitPresenceEvent(UUID userId, String newPresence, Instant changedAt) {
     String payload =
         String.format(
             "{\"userId\":\"%s\",\"newPresence\":\"%s\",\"changedAt\":\"%s\"}",
