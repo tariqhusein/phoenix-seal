@@ -8,6 +8,7 @@ import lombok.Data;
 @Data
 @JsonPropertyOrder({
   "userId",
+  "triggeringDeviceId",
   "conversationId",
   "messageSeq",
   "previousStatus",
@@ -17,6 +18,7 @@ import lombok.Data;
 public class MessageStatusV1 {
 
   private String userId;
+  private String triggeringDeviceId;
   private String conversationId;
   private Long messageSeq;
   private String previousStatus;
