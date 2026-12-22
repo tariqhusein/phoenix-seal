@@ -16,7 +16,7 @@ spring:
     deserialization:
       fail-on-unknown-properties: true
   kafka:
-    bootstrap-servers: localhost:9092
+    bootstrap-servers: ${PHOENIXSEAL_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
 server:
   port: 8084
 management:
@@ -40,7 +40,7 @@ phoenixseal:
       secret: ${PHOENIXSEAL_DEV_JWT_SECRET:}
     seed:
       enabled: ${PHOENIXSEAL_DEV_SEED:false}
-    retention:
-      chunk-size: 500
-      conversation-created-topic: conversation.created.v1
-      conversation-retention-updated-topic: conversation.retention.updated.v1
+  retention:
+    chunk-size: 500
+    conversation-created-topic: conversation.created.v1
+    conversation-retention-updated-topic: conversation.retention.updated.v1
