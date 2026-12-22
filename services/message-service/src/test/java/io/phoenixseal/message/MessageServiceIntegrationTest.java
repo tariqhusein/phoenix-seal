@@ -371,8 +371,13 @@ class MessageServiceIntegrationTest {
   }
 
   private SendMessageRequest sendRequest(String clientMessageId, String recipientDeviceId) {
+    return sendRequest(CONVERSATION, clientMessageId, recipientDeviceId);
+  }
+
+  private SendMessageRequest sendRequest(
+      UUID conversationId, String clientMessageId, String recipientDeviceId) {
     SendMessageRequest send = new SendMessageRequest();
-    send.setConversationId(CONVERSATION);
+    send.setConversationId(conversationId);
     send.setClientMessageId(clientMessageId);
     Envelope envelope = new Envelope();
     envelope.setRecipientDeviceId(UUID.fromString(recipientDeviceId));
@@ -397,8 +402,18 @@ class MessageServiceIntegrationTest {
 
   private Response post(String clientMessageId, String recipientDeviceId, String idempotencyKey)
       throws IOException, InterruptedException {
+    return post(CONVERSATION, clientMessageId, recipientDeviceId, idempotencyKey);
+  }
+
+  private Response post(
+      UUID conversationId,
+      String clientMessageId,
+      String recipientDeviceId,
+      String idempotencyKey)
+      throws IOException, InterruptedException {
     return postRaw(
-        mapper.writeValueAsString(sendRequest(clientMessageId, recipientDeviceId)),
+        mapper.writeValueAsString(
+            sendRequest(conversationId, clientMessageId, recipientDeviceId)),
         jwt(USER_11, DEVICE_111),
         idempotencyKey);
   }
@@ -1066,7 +1081,12 @@ class MessageServiceIntegrationTest {
   }
 
   @Test
-  void retentionListenerConsumesProducerShapedEventWithoutKafkaHeaders() throws Exception {
+  void retentionPolicyEventReachesProjectionAndNextSendSnapshotsIt() throws Exception {
+    // Dedicated conversation: a straggler record from an earlier republish round may land after
+    // this method returns, and confining it to a conversation no other test reads keeps the
+    // late upsert from leaking into another test's state.
+    UUID liveConversation = UUID.randomUUID();
+    ensureConversation(liveConversation);
     String occurredAt = "2026-12-13T02:00:00.000Z";
     String event =
         "{\"eventId\":\"11111111-1111-4111-8111-111111111111\","
@@ -1075,17 +1095,18 @@ class MessageServiceIntegrationTest {
             + occurredAt
             + "\",\"producer\":\"conversation-service\","
             + "\"correlationId\":\"corr-kafka-1\",\"conversationId\":\""
-            + CONVERSATION
+            + liveConversation
             + "\",\"payload\":{\"conversationId\":\""
-            + CONVERSATION
+            + liveConversation
             + "\",\"retentionPolicy\":{\"type\":\"TIME_BASED\","
             + "\"retentionType\":\"TIME_BASED\",\"ttlDays\":9}}}";
-    // The consumer group may join after the first publish (latest offset reset skips records
-    // produced before subscription), so republish until the projection lands.
+    // Publish on the topic conversation-service actually uses (unprefixed canonical name; its
+    // live config runs an empty topic prefix). The projection must arrive via the real Kafka
+    // listener, not a direct insert.
     Map<String, Object> projection = null;
     for (int round = 0; round < 10 && projection == null; round++) {
       kafkaTemplate
-          .send("conversation.conversation.retention.updated.v1", CONVERSATION.toString(), event)
+          .send("conversation.retention.updated.v1", liveConversation.toString(), event)
           .get(10, TimeUnit.SECONDS);
       for (int attempt = 0; attempt < 10 && projection == null; attempt++) {
         try {
@@ -1099,7 +1120,7 @@ class MessageServiceIntegrationTest {
                     row.put("retention_ttl_days", rs.getObject("retention_ttl_days"));
                     return row;
                   },
-                  CONVERSATION);
+                  liveConversation);
         } catch (EmptyResultDataAccessException e) {
           Thread.sleep(100);
         }
@@ -1109,6 +1130,13 @@ class MessageServiceIntegrationTest {
     assertThat(projection).isNotNull();
     assertThat(projection.get("retention_type")).isEqualTo("TIME_BASED");
     assertThat(projection.get("retention_ttl_days")).isEqualTo(9);
+
+    // The next message sent snapshots the projected policy on its row.
+    assertThat(post(liveConversation, "snap-live-1", DEVICE_211.toString(), null).status)
+        .isEqualTo(201);
+    Map<String, Object> snapshot = snapshotOf("snap-live-1");
+    assertThat(snapshot).containsEntry("retention_type", "TIME_BASED");
+    assertThat(snapshot.get("retention_ttl_days")).isEqualTo(9);
   }
 
   @Test

@@ -19,10 +19,10 @@ import org.springframework.stereotype.Component;
 /**
  * Learns each conversation's current retention policy from conversation-service events and keeps
  * it in the local projection table, so sends snapshot the policy in force without a synchronous
- * call. Topic names are the ones the producer actually publishes (a {@code conversation.} prefix
- * applied to the canonical name); they are configurable for the day the producer is fixed. All
- * Kafka headers are optional because conversation-service publishes header-less records (identity
- * lives in the JSON envelope); requiring {@code eventId} here would stall the projection forever.
+ * call. Topic names are the canonical ones the producer publishes (conversation-service runs with
+ * an empty topic prefix). All Kafka headers are optional because conversation-service publishes
+ * header-less records (identity lives in the JSON envelope); requiring {@code eventId} here would
+ * stall the projection forever.
  */
 @Component
 @RequiredArgsConstructor
@@ -41,8 +41,7 @@ public class ConversationRetentionListener {
    * @param ack the acknowledgment for manual commit
    */
   @KafkaListener(
-      topics = "${phoenixseal.retention.conversation-created-topic:"
-          + "conversation.conversation.created.v1}",
+      topics = "${phoenixseal.retention.conversation-created-topic:conversation.created.v1}",
       groupId = "message-service-retention",
       containerFactory = "kafkaListenerContainerFactory")
   public void onConversationCreated(
@@ -63,8 +62,9 @@ public class ConversationRetentionListener {
    * @param ack the acknowledgment for manual commit
    */
   @KafkaListener(
-      topics = "${phoenixseal.retention.conversation-retention-updated-topic:"
-          + "conversation.conversation.retention.updated.v1}",
+      topics =
+          "${phoenixseal.retention.conversation-retention-updated-topic:"
+              + "conversation.retention.updated.v1}",
       groupId = "message-service-retention",
       containerFactory = "kafkaListenerContainerFactory")
   public void onRetentionUpdated(
