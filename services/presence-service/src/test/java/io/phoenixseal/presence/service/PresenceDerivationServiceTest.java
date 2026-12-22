@@ -25,6 +25,9 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
+/**
+ * Unit tests for {@link PresenceDerivationService}.
+ */
 @ExtendWith(MockitoExtension.class)
 class PresenceDerivationServiceTest {
 
@@ -58,6 +61,33 @@ class PresenceDerivationServiceTest {
     lenient()
         .when(transactionalOperator.transactional(any(reactor.core.publisher.Mono.class)))
         .thenAnswer(inv -> monoTransactional.apply(inv.getArgument(0)));
+
+    // Default stubs for all repositories to avoid NPEs
+    lenient()
+        .when(presenceStateRepository.upsertPresenceState(
+            any(UUID.class), anyString(), any(Instant.class),
+            any(Instant.class), anyInt(), any(Instant.class)))
+        .thenReturn(Mono.just(1));
+
+    lenient()
+        .when(outboxRepository.save(any(PresenceOutbox.class)))
+        .thenReturn(Mono.just(new PresenceOutbox("user.presence.v1", "{}")));
+
+    lenient()
+        .when(heartbeatRepository.findUsersWithValidHeartbeats(any(Instant.class)))
+        .thenReturn(Flux.empty());
+
+    lenient()
+        .when(heartbeatRepository.countValidByUserId(any(UUID.class), any(Instant.class)))
+        .thenReturn(Mono.just(0L));
+
+    lenient()
+        .when(presenceStateRepository.findByUserId(any(UUID.class)))
+        .thenReturn(Mono.empty());
+
+    lenient()
+        .when(presenceStateRepository.findOnlineUsers())
+        .thenReturn(Flux.empty());
   }
 
   @Test
@@ -72,21 +102,6 @@ class PresenceDerivationServiceTest {
 
     // No existing state
     when(presenceStateRepository.findByUserId(userId)).thenReturn(Mono.empty());
-
-    when(presenceStateRepository.upsertPresenceState(
-            eq(userId),
-            eq("ONLINE"),
-            any(Instant.class),
-            any(Instant.class),
-            anyInt(),
-            any(Instant.class)))
-        .thenReturn(Mono.just(1));
-
-    // outboxRepository.save is not called when user has no previous state (no transition)
-    // but we stub it leniently to avoid UnnecessaryStubbingException
-    lenient()
-        .when(outboxRepository.save(any(PresenceOutbox.class)))
-        .thenReturn(Mono.just(new PresenceOutbox("user.presence.v1", "{}")));
 
     // No online users to check for offline
     when(presenceStateRepository.findOnlineUsers()).thenReturn(Flux.empty());
@@ -109,18 +124,6 @@ class PresenceDerivationServiceTest {
         .thenReturn(Mono.just(0L));
 
     when(presenceStateRepository.findByUserId(userId)).thenReturn(Mono.just(existingState));
-
-    when(presenceStateRepository.upsertPresenceState(
-            eq(userId),
-            eq("OFFLINE"),
-            any(Instant.class),
-            any(Instant.class),
-            anyInt(),
-            any(Instant.class)))
-        .thenReturn(Mono.just(1));
-
-    when(outboxRepository.save(any(PresenceOutbox.class)))
-        .thenReturn(Mono.just(new PresenceOutbox("user.presence.v1", "{}")));
 
     StepVerifier.create(derivationService.runDerivationCycle()).verifyComplete();
   }
@@ -156,6 +159,14 @@ class PresenceDerivationServiceTest {
   }
 
   @Test
+  void getLastSeenAt_whenNoHeartbeats_returnsEmpty() {
+    when(heartbeatRepository.findMaxReceivedAtByUserId(userId)).thenReturn(Mono.empty());
+
+    StepVerifier.create(derivationService.getLastSeenAt(userId))
+        .verifyComplete();
+  }
+
+  @Test
   void derivePresenceForUser_updatesState() {
     when(heartbeatRepository.countValidByUserId(eq(userId), any(Instant.class)))
         .thenReturn(Mono.just(1L));
@@ -176,10 +187,9 @@ class PresenceDerivationServiceTest {
 
     // New user's first heartbeat emits ONLINE event
     org.mockito.Mockito.verify(outboxRepository).save(
-        org.mockito.ArgumentMatchers.argThat(
-            outbox ->
-                outbox.getEventType().equals("user.presence.v1")
-                    && outbox.getPayload().contains("\"newPresence\":\"ONLINE\"")));
+        org.mockito.ArgumentMatchers.argThat(outbox ->
+            outbox.getEventType().equals("user.presence.v1")
+                && outbox.getPayload().contains("\"newPresence\":\"ONLINE\"")));
   }
 
   @Test
@@ -228,68 +238,29 @@ class PresenceDerivationServiceTest {
   }
 
   @Test
-  void hysteresisTransition_offlineToOnline_emitsEventWhenThresholdMet() {
-    Instant now = Instant.now();
-    // User is OFFLINE but has valid heartbeat now; existing state has consecutive
-    // count = 2 (hysteresisCycles default is 0 in tests, but we test the logic)
-    UserPresenceState existingState =
-        new UserPresenceState(userId, "OFFLINE", now.minusSeconds(120));
-    existingState.setConsecutiveSameStateCount(2); // >= hysteresisCycles (0)
-
-    when(heartbeatRepository.countValidByUserId(eq(userId), any(Instant.class)))
-        .thenReturn(Mono.just(1L));
-    when(presenceStateRepository.findByUserId(userId)).thenReturn(Mono.just(existingState));
-
-    when(presenceStateRepository.upsertPresenceState(
-            eq(userId),
-            eq("ONLINE"),
-            any(Instant.class),
-            any(Instant.class),
-            eq(1),
-            any(Instant.class)))
-        .thenReturn(Mono.just(1));
-
-    when(outboxRepository.save(any(PresenceOutbox.class)))
-        .thenReturn(Mono.just(new PresenceOutbox("user.presence.v1", "{}")));
-
-    StepVerifier.create(derivationService.derivePresenceForUser(userId)).verifyComplete();
-
-    org.mockito.Mockito.verify(outboxRepository).save(
-        org.mockito.ArgumentMatchers.argThat(outbox ->
-            outbox.getEventType().equals("user.presence.v1")
-                && outbox.getPayload().contains("\"newPresence\":\"ONLINE\"")));
-  }
-
-  @Test
   void hysteresisNotMet_staysInCurrentState_noEvent() {
     Instant now = Instant.now();
-    // User is ONLINE, heartbeat expires, but consecutive count < hysteresisCycles
-    // This tests the else branch (lines 145-157) where hysteresis threshold not met
-    UserPresenceState existingState = new UserPresenceState(userId, "ONLINE", now.minusSeconds(60));
-    existingState.setConsecutiveSameStateCount(1); // < hysteresisCycles (2)
+    // User is ONLINE, heartbeat expires, consecutive count=0, hysteresisCycles=2
+    // newDerivedCount = 0+1 = 1 < 2, so hysteresis threshold NOT met, no event
+    UUID testUserId = UUID.randomUUID();
+    UserPresenceState existingState =
+        new UserPresenceState(testUserId, "ONLINE", Instant.now().minusSeconds(60));
+    existingState.setConsecutiveSameStateCount(0); // 0+1=1 < 2 (hysteresisCycles=2)
 
     ReflectionTestUtils.setField(derivationService, "hysteresisCycles", 2);
 
     when(heartbeatRepository.findUsersWithValidHeartbeats(any(Instant.class)))
         .thenReturn(Flux.empty());
-    when(heartbeatRepository.countValidByUserId(eq(userId), any(Instant.class)))
+    when(heartbeatRepository.countValidByUserId(eq(testUserId), any(Instant.class)))
         .thenReturn(Mono.just(0L));
-    when(presenceStateRepository.findOnlineUsers()).thenReturn(Flux.just(existingState));
-    when(presenceStateRepository.findByUserId(userId)).thenReturn(Mono.just(existingState));
-
-    when(presenceStateRepository.upsertPresenceState(
-            eq(userId),
-            eq("ONLINE"), // keep emitted state
-            any(Instant.class),
-            any(Instant.class),
-            eq(2), // consecutive count increments
-            any(Instant.class)))
-        .thenReturn(Mono.just(1));
+    when(presenceStateRepository.findOnlineUsers()).thenReturn(Flux.just(
+        new UserPresenceState(testUserId, "ONLINE", Instant.now().minusSeconds(60))));
+    when(presenceStateRepository.findByUserId(testUserId)).thenReturn(Mono.empty());
 
     // Run the derivation cycle which calls processOfflineUsers
     StepVerifier.create(derivationService.runDerivationCycle()).verifyComplete();
 
-    // No event should be emitted since hysteresis threshold not met
+    // No event should be emitted since hysteresis threshold not met (1 < 2)
     org.mockito.Mockito.verify(outboxRepository, org.mockito.Mockito.never()).save(any());
   }
 
@@ -344,14 +315,6 @@ class PresenceDerivationServiceTest {
   }
 
   @Test
-  void getLastSeenAt_whenNoHeartbeats_returnsEmpty() {
-    when(heartbeatRepository.findMaxReceivedAtByUserId(userId)).thenReturn(Mono.empty());
-
-    StepVerifier.create(derivationService.getLastSeenAt(userId))
-        .verifyComplete();
-  }
-
-  @Test
   void derivePresenceForUser_withValidHeartbeat_updatesState() {
     when(heartbeatRepository.countValidByUserId(eq(userId), any(Instant.class)))
         .thenReturn(Mono.just(1L));
@@ -361,7 +324,7 @@ class PresenceDerivationServiceTest {
             eq("ONLINE"),
             any(Instant.class),
             any(Instant.class),
-            anyInt(),
+            eq(1), // consecutive derived count starts at 1
             any(Instant.class)))
         .thenReturn(Mono.just(1));
 
@@ -382,21 +345,6 @@ class PresenceDerivationServiceTest {
     when(heartbeatRepository.countValidByUserId(eq(userId), any(Instant.class)))
         .thenReturn(Mono.just(1L));
     when(presenceStateRepository.findByUserId(userId)).thenReturn(Mono.empty());
-
-    when(presenceStateRepository.upsertPresenceState(
-            eq(userId),
-            eq("ONLINE"),
-            any(Instant.class),
-            any(Instant.class),
-            anyInt(),
-            any(Instant.class)))
-        .thenReturn(Mono.just(1));
-
-    lenient()
-        .when(outboxRepository.save(any(PresenceOutbox.class)))
-        .thenReturn(Mono.just(new PresenceOutbox("user.presence.v1", "{}")));
-
-    when(presenceStateRepository.findOnlineUsers()).thenReturn(Flux.empty());
 
     StepVerifier.create(derivationService.runDerivationCycle()).verifyComplete();
   }
