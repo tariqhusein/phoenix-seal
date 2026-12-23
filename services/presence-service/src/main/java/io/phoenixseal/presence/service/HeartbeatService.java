@@ -1,5 +1,7 @@
 package io.phoenixseal.presence.service;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import io.phoenixseal.presence.client.UserServiceClient;
 import io.phoenixseal.presence.repository.DeviceHeartbeatRepository;
 import io.phoenixseal.presence.web.HeartbeatRequest;
@@ -24,6 +26,9 @@ public class HeartbeatService {
   private final TransactionalOperator transactionalOperator;
   private final int defaultTtlSeconds;
   private final int maxTtlSeconds;
+  private final MeterRegistry meterRegistry;
+  private final Timer heartbeatLatencyTimer;
+  private final Timer heartbeatProcessingTimer;
 
   /**
    * Creates the heartbeat service.
@@ -34,6 +39,7 @@ public class HeartbeatService {
    * @param transactionalOperator operator for reactive transactions
    * @param defaultTtlSeconds TTL applied when the request omits one
    * @param maxTtlSeconds largest TTL a request may ask for
+   * @param meterRegistry metrics registry
    */
   public HeartbeatService(
       DeviceHeartbeatRepository heartbeatRepository,
@@ -41,13 +47,26 @@ public class HeartbeatService {
       PresenceDerivationService derivationService,
       TransactionalOperator transactionalOperator,
       @Value("${presence.derivation.ttl-default-seconds:60}") int defaultTtlSeconds,
-      @Value("${presence.derivation.ttl-max-seconds:300}") int maxTtlSeconds) {
+      @Value("${presence.derivation.ttl-max-seconds:300}") int maxTtlSeconds,
+      MeterRegistry meterRegistry) {
     this.heartbeatRepository = heartbeatRepository;
     this.userServiceClient = userServiceClient;
     this.derivationService = derivationService;
     this.transactionalOperator = transactionalOperator;
     this.defaultTtlSeconds = defaultTtlSeconds;
     this.maxTtlSeconds = maxTtlSeconds;
+    this.meterRegistry = meterRegistry;
+    this.heartbeatLatencyTimer =
+        Timer.builder("phoenixseal.presence.heartbeat.latency")
+            .description(
+                "End-to-end latency from heartbeat request received to processing complete")
+            .publishPercentiles(0.5, 0.95, 0.99)
+            .register(meterRegistry);
+    this.heartbeatProcessingTimer =
+        Timer.builder("phoenixseal.presence.heartbeat.processing")
+            .description("Heartbeat processing time excluding external calls")
+            .publishPercentiles(0.5, 0.95, 0.99)
+            .register(meterRegistry);
   }
 
   /**
@@ -65,6 +84,9 @@ public class HeartbeatService {
 
     // Validate TTL
     if (ttlSeconds > maxTtlSeconds) {
+      meterRegistry
+          .counter("phoenixseal.presence.heartbeat.errors", "reason", "invalid_ttl")
+          .increment();
       return Mono.error(
           new InvalidTtlException("TTL exceeds maximum of " + maxTtlSeconds + " seconds"));
     }
@@ -75,10 +97,18 @@ public class HeartbeatService {
         requesterUserId,
         ttlSeconds);
 
+    // Start latency measurement
+    Timer.Sample latencySample = Timer.start(meterRegistry);
+    Timer.Sample processingSample = Timer.start(meterRegistry);
+
     // Verify device ownership via user-service
     return userServiceClient
         .getDevice(deviceId, requesterUserId)
         .switchIfEmpty(Mono.error(new DeviceNotFoundException("Device not found: " + deviceId)))
+        .doOnSuccess(deviceInfo -> {
+          // Record time spent on external call (user-service)
+          processingSample.stop(heartbeatProcessingTimer);
+        })
         .flatMap(
             deviceInfo -> {
               // Check ownership
@@ -88,6 +118,9 @@ public class HeartbeatService {
                     requesterUserId,
                     deviceId,
                     deviceInfo.userId());
+                meterRegistry
+                    .counter("phoenixseal.presence.heartbeat.errors", "reason", "not_owner")
+                    .increment();
                 return Mono.error(new NotDeviceOwnerException("Device not owned by user"));
               }
 
@@ -104,7 +137,32 @@ public class HeartbeatService {
               // Trigger immediate presence derivation for fast ONLINE detection
               return derivationService.derivePresenceForUser(UUID.fromString(requesterUserId));
             })
-        .as(transactionalOperator::transactional);
+        .as(transactionalOperator::transactional)
+        .doOnSuccess(
+            v -> {
+              latencySample.stop(heartbeatLatencyTimer);
+              meterRegistry
+                  .counter("phoenixseal.presence.heartbeat.requests", "status", "success")
+                  .increment();
+            })
+        .doOnError(
+            e -> {
+              latencySample.stop(heartbeatLatencyTimer);
+              String errorReason = "unknown";
+              if (e instanceof InvalidTtlException) {
+                errorReason = "invalid_ttl";
+              } else if (e instanceof DeviceNotFoundException) {
+                errorReason = "device_not_found";
+              } else if (e instanceof NotDeviceOwnerException) {
+                errorReason = "not_owner";
+              }
+              meterRegistry
+                  .counter("phoenixseal.presence.heartbeat.errors", "reason", errorReason)
+                  .increment();
+              meterRegistry
+                  .counter("phoenixseal.presence.heartbeat.requests", "status", "error")
+                  .increment();
+            });
   }
 
   /** Exception for invalid TTL values. */
