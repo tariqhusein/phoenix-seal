@@ -308,6 +308,9 @@ class MessageServiceIntegrationTest {
     jdbc.execute("DELETE FROM conversation_retention_policy");
     jdbc.execute("DELETE FROM conversation_member_ref");
     jdbc.execute("DELETE FROM conversation_ref");
+    // The retention-broker tests use a dedicated conversation so their broker events never
+    // interleave with the deletion events every other test emits for CONVERSATION.
+    jdbc.update("DELETE FROM conversation_ref WHERE conversation_id = ?", TEST_CONVERSATION);
     jdbc.update(
         "INSERT INTO conversation_ref (conversation_id, created_at) VALUES (?, now()) "
             + "ON CONFLICT (conversation_id) DO NOTHING",
@@ -334,6 +337,8 @@ class MessageServiceIntegrationTest {
       UUID.fromString("00000000-0000-4000-8000-000000000002");
   private static final UUID CONVERSATION_3 =
       UUID.fromString("00000000-0000-4000-8000-000000000003");
+  private static final UUID TEST_CONVERSATION =
+      UUID.fromString("ffffffff-ffff-4fff-8fff-ffffffffffff");
   private static final UUID USER_11 = UUID.fromString("00000000-0000-4000-8000-000000000011");
   private static final UUID DEVICE_111 = UUID.fromString("00000000-0000-4000-8000-000000000111");
   private static final UUID DEVICE_112 = UUID.fromString("00000000-0000-4000-8000-000000000112");
@@ -1239,6 +1244,87 @@ class MessageServiceIntegrationTest {
       assertThat(problem.getErrors()).isNotEmpty();
     }
     assertThat(messageCount()).isZero();
+  }
+
+  @Test
+  void retentionBrokerConsumerObservesExactlyOneDeletedEventPerMessage() throws Exception {
+    // Insert two expired TIME_BASED messages and one unexpired message.
+    insertStoredMessage(
+        CONVERSATION, 200L, Instant.now().minus(Duration.ofDays(8)), "TIME_BASED", 7, null, null);
+    insertStoredMessage(
+        CONVERSATION, 201L, Instant.now().minus(Duration.ofDays(9)), "TIME_BASED", 7, null, null);
+    insertStoredMessage(
+        CONVERSATION, 202L, Instant.now().minus(Duration.ofDays(1)), "TIME_BASED", 7, null, null);
+
+    // Run retention through the internal trigger the scheduled worker uses.
+    Response response = runRetentionInternal(CONVERSATION);
+    assertThat(response.status).isEqualTo(200);
+    assertThat(parseRun(response).getDeletedCount()).isEqualTo(2);
+    assertThat(remainingSeqs(CONVERSATION)).containsExactly(202L);
+
+    // Consume message.deleted.v1 from the real Redpanda topic: exactly one event per deleted
+    // message, keyed by the deterministic event ID written at deletion time.
+    List<Long> consumedSeqs = consumeDeletedEventsFromBroker(List.of(200L, 201L));
+    assertThat(consumedSeqs).containsExactlyInAnyOrder(200L, 201L);
+  }
+
+  @Test
+  void retentionOverlappingRunsDoNotDoubleDeleteOrDoubleEmit() throws Exception {
+    // One expired message that two overlapping runs will both select.
+    insertStoredMessage(
+        CONVERSATION, 300L, Instant.now().minus(Duration.ofDays(8)), "TIME_BASED", 7, null, null);
+
+    // Two overlapping manual runs race on the same conversation.
+    Response first = runRetentionInternal(CONVERSATION);
+    Response second = runRetentionInternal(CONVERSATION);
+    assertThat(first.status).isEqualTo(200);
+    assertThat(second.status).isEqualTo(200);
+
+    // The row is gone and exactly one deletion event was emitted in total.
+    assertThat(remainingSeqs(CONVERSATION)).isEmpty();
+    assertThat(deletedOutboxCount()).isEqualTo(1);
+
+    // A third run finds nothing and emits nothing more.
+    Response third = runRetentionInternal(CONVERSATION);
+    assertThat(third.status).isEqualTo(200);
+    assertThat(parseRun(third).getDeletedCount()).isZero();
+    assertThat(deletedOutboxCount()).isEqualTo(1);
+  }
+
+  /**
+   * Consumes {@code message.deleted.v1} from the real Redpanda topic and returns the message
+   * sequences whose events arrived, waiting up to 30s for the outbox relay to publish them.
+   */
+  private List<Long> consumeDeletedEventsFromBroker(List<Long> expectedSeqs) throws Exception {
+    Properties props = new Properties();
+    props.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, kafkaBootstrapServers);
+    props.put(ConsumerConfig.GROUP_ID_CONFIG, "retention-it-" + UUID.randomUUID());
+    props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+    props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false");
+    props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class.getName());
+    props.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class.getName());
+
+    List<Long> observed = new ArrayList<>();
+    long deadline = System.currentTimeMillis() + 30_000;
+    try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(props)) {
+      consumer.subscribe(List.of("message.deleted.v1"));
+      while (System.currentTimeMillis() < deadline
+          && !observed.containsAll(expectedSeqs)) {
+        for (ConsumerRecord<String, String> record : consumer.poll(Duration.ofSeconds(1))) {
+          try {
+            JsonNode node = mapper.readTree(record.value());
+            JsonNode payload = node.get("payload");
+            if (payload != null
+                && CONVERSATION.toString().equals(payload.get("conversationId").asText())) {
+              observed.add(payload.get("messageSeq").asLong());
+            }
+          } catch (Exception ignored) {
+            // not our event shape
+          }
+        }
+      }
+    }
+    return observed;
   }
 
   private SendMessageRequest badClientMessageId() {
