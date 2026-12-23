@@ -8,6 +8,8 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.phoenixseal.common.security.UserContext;
 import io.phoenixseal.contracts.problem.Problem;
 import java.lang.reflect.Method;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.server.reactive.ServerHttpResponse;
@@ -306,24 +308,73 @@ class SecurityConfigCoverageTest {
   @Test
   void userIdHeaderFilter_stripsIncomingHeader_andSetsPrincipal() {
     securityConfig = newConfig();
-    try {
-      Method method = SecurityConfig.class.getDeclaredMethod("userIdHeaderFilter");
-      method.setAccessible(true);
-      WebFilter filter = (WebFilter) method.invoke(securityConfig);
-      assertThat(filter).isNotNull();
-    } catch (Exception e) {
-      throw new RuntimeException(e);
-    }
+    WebFilter filter = securityConfig.userIdHeaderFilter();
+    AtomicReference<ServerWebExchange> forwarded = new AtomicReference<>();
+    MockServerHttpRequest request = MockServerHttpRequest.post("/api/v1/receipts")
+        .header("X-User-Id", "spoofed-user")
+        .header("X-Device-Id", "spoofed-device")
+        .build();
+    MockServerWebExchange exchange =
+        new MockServerWebExchange.Builder(request)
+            .principal(new UsernamePasswordAuthenticationToken("real-user", null))
+            .build();
+
+    StepVerifier.create(filter.filter(exchange, ex -> {
+      forwarded.set(ex);
+      return Mono.empty();
+    })).verifyComplete();
+
+    assertThat(forwarded.get().getRequest().getHeaders().get("X-User-Id"))
+        .containsExactly("real-user");
+    assertThat(forwarded.get().getRequest().getHeaders().get("X-Device-Id")).isNullOrEmpty();
   }
 
   @Test
-  void userIdHeaderFilter_withAuthenticatedUser_setsHeaders() {
+  void userIdHeaderFilter_withJwtCredentials_setsVerifiedDeviceId() {
+    securityConfig = newConfig();
+    WebFilter filter = securityConfig.userIdHeaderFilter();
+    Jwt jwt = mock(Jwt.class);
+    when(jwt.getClaim("dev")).thenReturn("11111111-1111-1111-1111-111111111111");
+    AtomicReference<ServerWebExchange> forwarded = new AtomicReference<>();
+    MockServerHttpRequest request = MockServerHttpRequest.post("/api/v1/receipts")
+        .header("X-User-Id", "spoofed-user")
+        .header("X-Device-Id", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+        .build();
+    MockServerWebExchange exchange =
+        new MockServerWebExchange.Builder(request)
+            .principal(new UsernamePasswordAuthenticationToken("real-user", jwt, List.of()))
+            .build();
+
+    StepVerifier.create(filter.filter(exchange, ex -> {
+      forwarded.set(ex);
+      return Mono.empty();
+    })).verifyComplete();
+
+    assertThat(forwarded.get().getRequest().getHeaders().get("X-User-Id"))
+        .containsExactly("real-user");
+    assertThat(forwarded.get().getRequest().getHeaders().get("X-Device-Id"))
+        .containsExactly("11111111-1111-1111-1111-111111111111");
+  }
+
+  @Test
+  void jwtAuthenticationConverter_storesJwtInCredentials() {
     securityConfig = newConfig();
     try {
-      Method method = SecurityConfig.class.getDeclaredMethod("userIdHeaderFilter");
+      Method method =
+          SecurityConfig.class.getDeclaredMethod("jwtAuthenticationConverter", Jwt.class);
       method.setAccessible(true);
-      WebFilter filter = (WebFilter) method.invoke(securityConfig);
-      assertThat(filter).isNotNull();
+      Jwt jwt = mock(Jwt.class);
+      when(jwt.getSubject()).thenReturn("test-user-id");
+      when(jwt.getClaimAsMap("realm_access"))
+          .thenReturn(
+              java.util.Collections.singletonMap("roles", java.util.Collections.emptyList()));
+      Object result = method.invoke(securityConfig, jwt);
+      StepVerifier.create((Mono<?>) result)
+          .expectNextMatches(
+              auth ->
+                  auth instanceof UsernamePasswordAuthenticationToken
+                      && ((UsernamePasswordAuthenticationToken) auth).getCredentials() == jwt)
+          .verifyComplete();
     } catch (Exception e) {
       throw new RuntimeException(e);
     }

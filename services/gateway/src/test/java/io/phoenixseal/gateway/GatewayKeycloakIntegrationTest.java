@@ -52,6 +52,7 @@ class GatewayKeycloakIntegrationTest {
   private static final String TEST_USER = "alice";
   private static final String TEST_PASSWORD = "password";
   private static final String USER_ID_HEADER = "X-User-Id";
+  private static final String DEVICE_ID_HEADER = "X-Device-Id";
   private static final String PROBLEM_JSON = "application/problem+json";
 
   private static final StubDownstream DOWNSTREAM = StubDownstream.start();
@@ -85,6 +86,8 @@ class GatewayKeycloakIntegrationTest {
     registry.add("phoenixseal.keycloak.issuer-uri", () -> keycloakUrl() + "/realms/" + REALM);
     registry.add("phoenixseal.keycloak.clock-skew-seconds", () -> "0");
     registry.add("phoenixseal.routes.user-service-uri",
+        () -> "http://127.0.0.1:" + DOWNSTREAM.port());
+    registry.add("phoenixseal.routes.message-service-uri",
         () -> "http://127.0.0.1:" + DOWNSTREAM.port());
   }
 
@@ -129,6 +132,63 @@ class GatewayKeycloakIntegrationTest {
 
     StubDownstream.Received received = DOWNSTREAM.awaitRequest();
     assertThat(received.userIds()).containsExactly(subjectOf(token));
+    assertThat(received.deviceIds()).containsExactly(deviceOf(token));
+  }
+
+  @Test
+  void receiptsRouteReachesMessageServiceWithVerifiedDeviceIdHeader() throws Exception {
+    String token = userToken();
+
+    webTestClient.post()
+        .uri("/api/v1/receipts")
+        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue("{}")
+        .exchange()
+        .expectStatus().isOk();
+
+    StubDownstream.Received received = DOWNSTREAM.awaitRequest();
+    assertThat(received.path()).isEqualTo("/api/v1/receipts");
+    assertThat(received.userIds()).containsExactly(subjectOf(token));
+    assertThat(received.deviceIds()).containsExactly(deviceOf(token));
+  }
+
+  @Test
+  void spoofedDeviceIdHeaderIsReplacedByVerifiedClaim() throws Exception {
+    String token = userToken();
+
+    webTestClient.post()
+        .uri("/api/v1/receipts")
+        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+        .header(DEVICE_ID_HEADER, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue("{}")
+        .exchange()
+        .expectStatus().isOk();
+
+    StubDownstream.Received received = DOWNSTREAM.awaitRequest();
+    assertThat(received.deviceIds()).containsExactly(deviceOf(token));
+  }
+
+  @Test
+  void tokenWithoutDeviceClaimReturns401InvalidToken() throws Exception {
+    String token = noDeviceToken();
+
+    Problem problem = webTestClient.post()
+        .uri("/api/v1/receipts")
+        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue("{}")
+        .exchange()
+        .expectStatus().isUnauthorized()
+        .expectHeader().contentType(MediaType.parseMediaType(PROBLEM_JSON))
+        .expectBody(Problem.class)
+        .returnResult()
+        .getResponseBody();
+
+    assertThat(problem).isNotNull();
+    assertThat(problem.getCode()).isEqualTo("INVALID_TOKEN");
+    assertThat(problem.getStatus()).isEqualTo(401);
   }
 
   @Test
@@ -258,6 +318,15 @@ class GatewayKeycloakIntegrationTest {
     return requestAccessToken(keycloakUrl(), form);
   }
 
+  private String noDeviceToken() {
+    MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+    form.add("grant_type", "password");
+    form.add("username", TEST_USER);
+    form.add("password", TEST_PASSWORD);
+    form.add("client_id", "no-device-test");
+    return requestAccessToken(keycloakUrl(), form);
+  }
+
   private String shortLivedToken() {
     MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
     form.add("grant_type", "password");
@@ -308,6 +377,10 @@ class GatewayKeycloakIntegrationTest {
     return claimsOf(token).get("sub").asText();
   }
 
+  private String deviceOf(String token) throws IOException {
+    return claimsOf(token).get("dev").asText();
+  }
+
   private String issuerOf(String token) throws IOException {
     return claimsOf(token).get("iss").asText();
   }
@@ -325,7 +398,7 @@ class GatewayKeycloakIntegrationTest {
   /** Minimal HTTP server standing in for a downstream service so headers can be asserted. */
   private static final class StubDownstream implements AutoCloseable {
 
-    private record Received(String path, List<String> userIds) {
+    private record Received(String path, List<String> userIds, List<String> deviceIds) {
     }
 
     private final HttpServer server;
@@ -343,7 +416,9 @@ class GatewayKeycloakIntegrationTest {
           HttpHeaders headers = new HttpHeaders();
           headers.putAll(exchange.getRequestHeaders());
           downstream.lastRequest.set(new Received(
-              exchange.getRequestURI().getPath(), headers.get(USER_ID_HEADER)));
+              exchange.getRequestURI().getPath(),
+              headers.get(USER_ID_HEADER),
+              headers.get(DEVICE_ID_HEADER)));
           byte[] body = "{\"stub\":true}".getBytes(StandardCharsets.UTF_8);
           exchange.getResponseHeaders().set(HttpHeaders.CONTENT_TYPE, "application/json");
           exchange.sendResponseHeaders(HttpStatus.OK.value(), body.length);

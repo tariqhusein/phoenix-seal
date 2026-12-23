@@ -101,7 +101,8 @@ public class SecurityConfig {
     decoder.setJwtValidator(
         new DelegatingOAuth2TokenValidator<>(
             new JwtTimestampValidator(Duration.ofSeconds(clockSkewSeconds)),
-            new JwtIssuerValidator(issuerUri)));
+            new JwtIssuerValidator(issuerUri),
+            new DevClaimValidator()));
     // Failures while fetching the signing keys surface as IllegalStateException, while the
     // security filter chain only routes AuthenticationException failures to the entry point.
     // Wrapping them in BadCredentialsException keeps the original cause chain so the entry
@@ -112,6 +113,41 @@ public class SecurityConfig {
             .onErrorMap(
                 error -> !(error instanceof AuthenticationException),
                 error -> new BadCredentialsException("Token validation failed", error));
+  }
+
+  /**
+   * Validates the presence and UUID format of the {@code dev} claim required by ADR-0002.
+   * Service tokens (with {@code service} role) are exempt from the {@code dev} claim requirement
+   * as they are used for internal service-to-service communication.
+   */
+  private static class DevClaimValidator
+      implements org.springframework.security.oauth2.core.OAuth2TokenValidator<Jwt> {
+    @Override
+    public org.springframework.security.oauth2.core.OAuth2TokenValidatorResult validate(Jwt token) {
+      // Check for service role - exempt from dev claim requirement
+      var realmAccess = token.getClaimAsMap("realm_access");
+      if (realmAccess != null) {
+        var rolesList = (java.util.List<String>) realmAccess.get("roles");
+        if (rolesList != null && rolesList.contains("service")) {
+          return org.springframework.security.oauth2.core.OAuth2TokenValidatorResult.success();
+        }
+      }
+
+      Object devClaim = token.getClaim("dev");
+      if (devClaim == null) {
+        return org.springframework.security.oauth2.core.OAuth2TokenValidatorResult.failure(
+            new org.springframework.security.oauth2.core.OAuth2Error(
+                "INVALID_TOKEN", "Missing dev claim", null));
+      }
+      try {
+        UUID.fromString(devClaim.toString());
+      } catch (IllegalArgumentException e) {
+        return org.springframework.security.oauth2.core.OAuth2TokenValidatorResult.failure(
+            new org.springframework.security.oauth2.core.OAuth2Error(
+                "INVALID_TOKEN", "Invalid dev claim format", null));
+      }
+      return org.springframework.security.oauth2.core.OAuth2TokenValidatorResult.success();
+    }
   }
 
   /**
@@ -170,9 +206,10 @@ public class SecurityConfig {
     }
 
     String principal = roles + userId;
+    // Store the JWT in credentials so downstream filters can extract the dev claim
     return Mono.just(
         new UsernamePasswordAuthenticationToken(
-            principal, null, java.util.Collections.emptyList()));
+            principal, jwt, java.util.Collections.emptyList()));
   }
 
   /**
@@ -414,10 +451,13 @@ public class SecurityConfig {
     return false;
   }
 
+  private static final String X_DEVICE_ID_HEADER = "X-Device-Id";
+
   /**
-   * Filter that extracts the authenticated user ID from the SecurityContext and sets the X-User-Id
-   * header for downstream services. Runs after Spring Security authentication (the security chain
-   * itself is ordered at -100), so the principal is already populated when this filter reads it.
+   * Filter that extracts the authenticated user ID and device ID from the SecurityContext and sets
+   * the X-User-Id and X-Device-Id headers for downstream services. Runs after Spring Security
+   * authentication (the security chain itself is ordered at -100), so the principal is already
+   * populated when this filter reads it.
    */
   @Bean
   @Order(0)
@@ -430,6 +470,9 @@ public class SecurityConfig {
                   String principalName = principal.getName(); // Format: "service:userId" or
                   // "userId"
 
+                  // Extract the JWT from the authentication credentials to get the dev claim
+                  String deviceId = extractDeviceIdFromPrincipal(principal);
+
                   String incomingCorrelationId =
                       exchange.getRequest().getHeaders().getFirst(X_CORRELATION_ID_HEADER);
                   String forwardedCorrelationId =
@@ -440,7 +483,7 @@ public class SecurityConfig {
                   // Set UserContext for gateway's own use
                   UserContext.set(principalName, forwardedCorrelationId);
 
-                  // Replace, never append: a caller-supplied X-User-Id must not
+                  // Replace, never append: caller-supplied X-User-Id and X-Device-Id must not
                   // survive validation.
                   ServerHttpRequest mutatedRequest =
                       exchange
@@ -450,6 +493,10 @@ public class SecurityConfig {
                               headers -> {
                                 headers.remove(X_USER_ID_HEADER);
                                 headers.set(X_USER_ID_HEADER, principalName);
+                                headers.remove(X_DEVICE_ID_HEADER);
+                                if (deviceId != null) {
+                                  headers.set(X_DEVICE_ID_HEADER, deviceId);
+                                }
                                 headers.set(X_CORRELATION_ID_HEADER, forwardedCorrelationId);
                               })
                           .build();
@@ -457,6 +504,26 @@ public class SecurityConfig {
                 })
             .switchIfEmpty(chain.filter(exchange))
             .doFinally(signal -> UserContext.clear());
+  }
+
+  /**
+   * Extracts the device ID from the principal's JWT credentials.
+   *
+   * @param principal the authenticated principal
+   * @return the device ID from the dev claim, or null if not present
+   */
+  private String extractDeviceIdFromPrincipal(Object principal) {
+    if (!(principal instanceof AbstractAuthenticationToken)) {
+      return null;
+    }
+    var auth = (AbstractAuthenticationToken) principal;
+    Object credentials = auth.getCredentials();
+    if (!(credentials instanceof Jwt)) {
+      return null;
+    }
+    var jwt = (Jwt) credentials;
+    Object devClaim = jwt.getClaim("dev");
+    return devClaim != null ? devClaim.toString() : null;
   }
 
   /** WebSocket authentication result. */

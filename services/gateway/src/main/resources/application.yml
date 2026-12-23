@@ -25,9 +25,13 @@ spring:
               predicates:
                 - Path=/api/v1/me,/api/v1/me/**
             - id: message-service-messages
-              uri: http://localhost:8084
+              uri: "${phoenixseal.routes.message-service-uri:http://localhost:8084}"
               predicates:
                 - Path=/api/v1/messages,/api/v1/messages/**
+            - id: message-service-receipts
+              uri: "${phoenixseal.routes.message-service-uri:http://localhost:8084}"
+              predicates:
+                - Path=/api/v1/receipts
             - id: message-service-conversations
               uri: "${phoenixseal.routes.conversation-service-uri:http://localhost:8085}"
               predicates:
@@ -73,6 +77,7 @@ phoenixseal:
   routes:
     user-service-uri: ${PHOENIXSEAL_USER_SERVICE_URI:http://localhost:8082}
     presence-service-uri: ${PHOENIXSEAL_PRESENCE_SERVICE_URI:http://localhost:8083}
+    message-service-uri: ${PHOENIXSEAL_MESSAGE_SERVICE_URI:http://localhost:8084}
     conversation-service-uri: ${PHOENIXSEAL_CONVERSATION_SERVICE_URI:http://localhost:8085}
   realtime:
     websocket:

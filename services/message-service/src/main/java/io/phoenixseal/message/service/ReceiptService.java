@@ -101,6 +101,12 @@ public class ReceiptService {
           400, "invalid-receipt-status", "Cannot post PENDING receipt", null);
     }
 
+    Optional<UUID> deviceOwner = userServiceClient.findDeviceOwner(deviceId);
+    if (deviceOwner.isEmpty() || !deviceOwner.get().equals(callerUserId)) {
+      throw new RequestRejectedException(
+          403, "device-not-owned", "Device does not belong to the authenticated user", null);
+    }
+
     Optional<Receipt> existingOpt =
         receipts.findByDeviceIdAndConversationIdAndMessageSeq(deviceId, conversationId, messageSeq);
 
