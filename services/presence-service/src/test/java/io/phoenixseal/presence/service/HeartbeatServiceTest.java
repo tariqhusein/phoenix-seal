@@ -5,6 +5,8 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.phoenixseal.presence.client.UserServiceClient;
 import io.phoenixseal.presence.client.dto.DeviceInfo;
 import io.phoenixseal.presence.repository.DeviceHeartbeatRepository;
@@ -36,12 +38,14 @@ class HeartbeatServiceTest {
   UUID deviceId;
   UUID userId;
   String requesterUserId;
+  MeterRegistry meterRegistry;
 
   @BeforeEach
   void setUp() {
     deviceId = UUID.randomUUID();
     userId = UUID.randomUUID();
     requesterUserId = userId.toString();
+    meterRegistry = new SimpleMeterRegistry();
 
     heartbeatService =
         new HeartbeatService(
@@ -50,7 +54,8 @@ class HeartbeatServiceTest {
             derivationService,
             transactionalOperator,
             60, // defaultTtlSeconds
-            300 // maxTtlSeconds
+            300, // maxTtlSeconds
+            meterRegistry
             );
 
     // Mock transactional operator to just execute the inner mono (lenient to avoid
