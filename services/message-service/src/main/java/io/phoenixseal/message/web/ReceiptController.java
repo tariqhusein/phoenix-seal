@@ -40,8 +40,13 @@ public class ReceiptController {
   public ResponseEntity<ReceiptResponse> postReceipt(
       @RequestBody ReceiptRequest request,
       @RequestHeader("X-User-Id") UUID userId,
-      @RequestHeader("X-Device-Id") UUID deviceId,
+      @RequestHeader(value = "X-Device-Id", required = false) UUID deviceId,
       @RequestHeader(value = "X-Correlation-ID", required = false) String correlationId) {
+
+    if (deviceId == null) {
+      throw new RequestRejectedException(
+          400, "validation-failed", "X-Device-Id is required", null);
+    }
 
     // Validate request
     if (request.getConversationId() == null) {

@@ -71,6 +71,7 @@ class ReceiptServiceTest {
     // Default mocks
     when(messages.existsByConversationIdAndSeq(CONVERSATION_ID, MESSAGE_SEQ)).thenReturn(true);
     when(members.existsByConversationIdAndUserId(CONVERSATION_ID, USER_ID)).thenReturn(true);
+    when(userServiceClient.findDeviceOwner(DEVICE_ID)).thenReturn(Optional.of(USER_ID));
     when(jdbc.queryForObject(anyString(), eq(String.class), any(), any(), any()))
         .thenReturn(null); // No previous user status
     when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
@@ -125,6 +126,33 @@ class ReceiptServiceTest {
         .isInstanceOf(RequestRejectedException.class)
         .extracting("status")
         .isEqualTo(403);
+  }
+
+  @Test
+  void postReceipt_deviceOwnedByAnotherUser_returns403AndCreatesNoReceiptOrEvent() {
+    when(userServiceClient.findDeviceOwner(DEVICE_ID)).thenReturn(Optional.of(SENDER_ID));
+
+    assertThatThrownBy(() ->
+        service.postReceipt(DEVICE_ID, CONVERSATION_ID, MESSAGE_SEQ,
+            Receipt.ReceiptStatus.DELIVERED, CLIENT_MESSAGE_ID, USER_ID, CORRELATION_ID))
+        .isInstanceOf(RequestRejectedException.class)
+        .extracting("status")
+        .isEqualTo(403);
+    verify(receipts, never()).save(any(Receipt.class));
+    verify(outbox, never()).insert(any(EventEnvelope.class), anyString());
+  }
+
+  @Test
+  void postReceipt_unknownDevice_returns403() {
+    when(userServiceClient.findDeviceOwner(DEVICE_ID)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() ->
+        service.postReceipt(DEVICE_ID, CONVERSATION_ID, MESSAGE_SEQ,
+            Receipt.ReceiptStatus.DELIVERED, CLIENT_MESSAGE_ID, USER_ID, CORRELATION_ID))
+        .isInstanceOf(RequestRejectedException.class)
+        .extracting("status")
+        .isEqualTo(403);
+    verify(receipts, never()).save(any(Receipt.class));
   }
 
   @Test

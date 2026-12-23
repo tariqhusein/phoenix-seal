@@ -154,6 +154,15 @@ class ReceiptControllerTest {
   }
 
   @Test
+  void postReceipt_missingDeviceIdHeader_returns400() throws Exception {
+    mockMvc.perform(MockMvcRequestBuilders.post("/api/v1/receipts")
+        .contentType(MediaType.APPLICATION_JSON)
+        .header("X-User-Id", USER_ID.toString())
+        .content(objectMapper.writeValueAsString(createReceiptRequest("DELIVERED"))))
+        .andExpect(MockMvcResultMatchers.status().isBadRequest());
+  }
+
+  @Test
   void postReceipt_missingConversationId_returns400() throws Exception {
     ReceiptRequest request = new ReceiptRequest();
     request.setMessageSeq(MESSAGE_SEQ);

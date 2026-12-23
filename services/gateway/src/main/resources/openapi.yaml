@@ -179,6 +179,114 @@ paths:
           $ref: '#/components/responses/InternalError'
         "503":
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/receipts:
+    post:
+      operationId: postReceipt
+      summary: Post a device receipt for a message
+      description: |
+        Routed to the message service. Records a DELIVERED or READ receipt from the caller's
+        device for a specific message. Idempotent on `(deviceId, conversationId, messageSeq,
+        clientMessageId)` where `deviceId` comes from the `dev` JWT claim. Returns `201 Created`
+        on first acceptance and `200 OK` on an idempotent replay; the body is identical in both
+        cases. A replay of a receipt with a lower or equal status (e.g., READ after READ, or
+        DELIVERED after READ) returns the existing receipt without changing status or emitting
+        events.
+      tags:
+        - receipts
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReceiptRequest'
+      responses:
+        "201":
+          description: Receipt created.
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/XCorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiptResponse'
+        "200":
+          description: Idempotent replay of an identical receipt; returns the existing receipt.
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/XCorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiptResponse'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "405":
+          $ref: '#/components/responses/MethodNotAllowed'
+        "415":
+          $ref: '#/components/responses/UnsupportedMediaType'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/messages/{conversationId}/{seq}/status:
+    get:
+      operationId: getMessageStatus
+      summary: Get per-recipient status for a message (sender only)
+      description: |
+        Routed to the message service. Returns the derived status for each recipient of a
+        message the caller sent. Only the message sender may call this; other participants
+        receive `403 Forbidden`. Blocked users are excluded from the response. Each recipient
+        includes their user-level status (READ > DELIVERED > PENDING) and the per-device
+        statuses that contributed to it.
+      tags:
+        - receipts
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+        - name: seq
+          in: path
+          required: true
+          description: Message sequence number within the conversation.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        "200":
+          description: Per-recipient status for the message.
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/XCorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageStatusResponse'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "405":
+          $ref: '#/components/responses/MethodNotAllowed'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+        "500":
+          $ref: '#/components/responses/InternalError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/users/{userId}/devices/{deviceId}/keys:
     put:
       operationId: publishDeviceKeys
@@ -878,3 +986,126 @@ components:
         detail:
           type: string
           description: Human-readable, request-specific text authored from constants.
+    ReceiptRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - conversationId
+        - messageSeq
+        - status
+        - clientMessageId
+      properties:
+        conversationId:
+          type: string
+          format: uuid
+        messageSeq:
+          type: integer
+          format: int64
+          minimum: 1
+        status:
+          type: string
+          enum:
+            - DELIVERED
+            - READ
+          description: Receipt status. PENDING is not accepted (created by fanout worker).
+        clientMessageId:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: '^[A-Za-z0-9._:-]+$'
+          description: Client-chosen idempotency key for this receipt.
+    ReceiptResponse:
+      type: object
+      required:
+        - id
+        - deviceId
+        - conversationId
+        - messageSeq
+        - status
+        - clientMessageId
+        - receivedAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Server-generated receipt UUID.
+        deviceId:
+          type: string
+          format: uuid
+          description: The device that posted the receipt (from `dev` claim).
+        conversationId:
+          type: string
+          format: uuid
+        messageSeq:
+          type: integer
+          format: int64
+          minimum: 1
+        status:
+          type: string
+          enum:
+            - PENDING
+            - DELIVERED
+            - READ
+        clientMessageId:
+          type: string
+        receivedAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    MessageStatusResponse:
+      type: object
+      required:
+        - conversationId
+        - messageSeq
+        - recipients
+      properties:
+        conversationId:
+          type: string
+          format: uuid
+        messageSeq:
+          type: integer
+          format: int64
+          minimum: 1
+        recipients:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecipientStatus'
+    RecipientStatus:
+      type: object
+      required:
+        - userId
+        - userStatus
+        - deviceStatuses
+      properties:
+        userId:
+          type: string
+          format: uuid
+        userStatus:
+          type: string
+          enum:
+            - PENDING
+            - DELIVERED
+            - READ
+          description: Derived user status (max of device statuses).
+        deviceStatuses:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeviceStatus'
+    DeviceStatus:
+      type: object
+      required:
+        - deviceId
+        - status
+      properties:
+        deviceId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - PENDING
+            - DELIVERED
+            - READ
