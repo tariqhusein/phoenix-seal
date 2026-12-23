@@ -13,7 +13,8 @@ import org.springframework.web.client.RestClientException;
 
 /**
  * Client for internal user-service endpoints. Used to resolve device ownership so receipt status
- * derivation can group device receipts by their owning recipient.
+ * derivation can group device receipts by their owning recipient. Also used to check contact status
+ * for block relationships.
  */
 @Component
 public class UserServiceClient {
@@ -63,6 +64,35 @@ public class UserServiceClient {
       return Optional.empty();
     } catch (RestClientException e) {
       log.warn("Failed to resolve owner for device {}: {}", deviceId, e.getMessage());
+      throw new RequestRejectedException(
+          503, "service-unavailable", "User service is unavailable", null);
+    }
+  }
+
+  /**
+   * Resolves the contact status between two users. Returns the status from the requester's
+   * perspective: PENDING, ACCEPTED, BLOCKED, or NOT_FOUND.
+   *
+   * @param requesterUserId the requester's user ID
+   * @param targetUserId the target user ID
+   * @return the contact status, or empty when user-service returns no body
+   */
+  public Optional<String> getContactStatus(UUID requesterUserId, UUID targetUserId) {
+    try {
+      String status =
+          restClient
+              .get()
+              .uri("/internal/contacts/{targetUserId}/status", targetUserId)
+              .header("X-Internal-Requester", requesterUserId.toString())
+              .retrieve()
+              .body(String.class);
+      return Optional.ofNullable(status);
+    } catch (RestClientException e) {
+      log.warn(
+          "Failed to resolve contact status for {} -> {}: {}",
+          requesterUserId,
+          targetUserId,
+          e.getMessage());
       throw new RequestRejectedException(
           503, "service-unavailable", "User service is unavailable", null);
     }

@@ -27,7 +27,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Handles device receipts and per-recipient user status derivation. */
+/**
+ * Handles device receipts and per-recipient user status derivation.
+ */
 @Service
 public class ReceiptService {
 
@@ -48,7 +50,8 @@ public class ReceiptService {
    * @param jdbc JDBC template
    * @param objectMapper JSON mapper
    * @param outbox outbox relay
-   * @param userServiceClient internal user-service client used to resolve device ownership
+   * @param userServiceClient internal user-service client used to resolve device ownership and
+   *     contact status
    */
   public ReceiptService(
       ReceiptRepository receipts,
@@ -141,6 +144,7 @@ public class ReceiptService {
   /**
    * Derives each recipient's status from only that recipient's device receipts. Emits
    * message.status.v1 for each recipient whose status advances (PENDING -> DELIVERED -> READ).
+   * Blocked recipients are excluded. Status never falls below the persisted user status.
    */
   private boolean deriveAndEmitUserStatus(
       Receipt triggerReceipt, UUID triggerUserId, String correlationId) {
@@ -166,17 +170,35 @@ public class ReceiptService {
       if (userId.equals(message.getSenderUserId())) {
         continue;
       }
-      List<Receipt> userReceipts = receiptsByUser.getOrDefault(userId, List.of());
-      Receipt.ReceiptStatus userStatus = deriveUserStatusFromReceipts(userReceipts);
 
-      Receipt.ReceiptStatus previousStatus =
+      // Exclude blocked recipients (in either direction)
+      Optional<String> blockFromSender =
+          userServiceClient.getContactStatus(message.getSenderUserId(), userId);
+      Optional<String> blockFromUser =
+          userServiceClient.getContactStatus(userId, message.getSenderUserId());
+      if (blockFromSender.isPresent() && "BLOCKED".equals(blockFromSender.get())) {
+        continue;
+      }
+      if (blockFromUser.isPresent() && "BLOCKED".equals(blockFromUser.get())) {
+        continue;
+      }
+
+      List<Receipt> userReceipts = receiptsByUser.getOrDefault(userId, List.of());
+      Receipt.ReceiptStatus derivedUserStatus = deriveUserStatusFromReceipts(userReceipts);
+      Receipt.ReceiptStatus previousUserStatus =
           getPreviousUserStatus(
               userId, triggerReceipt.getConversationId(), triggerReceipt.getMessageSeq());
-      if (userStatus.compareTo(previousStatus) > 0) {
+      // Never report a status lower than the last persisted one
+      Receipt.ReceiptStatus userStatus =
+          previousUserStatus.compareTo(derivedUserStatus) >= 0
+              ? previousUserStatus
+              : derivedUserStatus;
+
+      if (userStatus.compareTo(previousUserStatus) > 0) {
         emitStatusEvent(
             userId,
             triggerReceipt,
-            previousStatus,
+            previousUserStatus,
             userStatus,
             userReceipts,
             correlationId);
@@ -268,17 +290,16 @@ public class ReceiptService {
       List<Receipt> userReceipts,
       String correlationId) {
 
-    List<MessageStatusV1.DeviceStatus> deviceStatuses =
-        userReceipts.stream()
-            .sorted(Comparator.comparing(r -> r.getDeviceId().toString()))
-            .map(
-                r -> {
-                  MessageStatusV1.DeviceStatus ds = new MessageStatusV1.DeviceStatus();
-                  ds.setDeviceId(r.getDeviceId().toString());
-                  ds.setStatus(r.getStatus().name());
-                  return ds;
-                })
-            .collect(Collectors.toList());
+    List<MessageStatusV1.DeviceStatus> deviceStatuses = userReceipts.stream()
+        .sorted(Comparator.comparing(r -> r.getDeviceId().toString()))
+        .map(
+            r -> {
+              MessageStatusV1.DeviceStatus ds = new MessageStatusV1.DeviceStatus();
+              ds.setDeviceId(r.getDeviceId().toString());
+              ds.setStatus(r.getStatus().name());
+              return ds;
+            })
+        .collect(Collectors.toList());
 
     MessageStatusV1 payload = new MessageStatusV1();
     payload.setUserId(userId.toString());
@@ -336,26 +357,42 @@ public class ReceiptService {
       if (userId.equals(senderUserId)) {
         continue;
       }
+
+      // Exclude blocked recipients (in either direction)
+      Optional<String> blockFromSender = userServiceClient.getContactStatus(senderUserId, userId);
+      Optional<String> blockFromUser = userServiceClient.getContactStatus(userId, senderUserId);
+      if (blockFromSender.isPresent() && "BLOCKED".equals(blockFromSender.get())) {
+        continue;
+      }
+      if (blockFromUser.isPresent() && "BLOCKED".equals(blockFromUser.get())) {
+        continue;
+      }
+
       List<Receipt> userReceipts = receiptsByUser.getOrDefault(userId, List.of());
-      Receipt.ReceiptStatus userStatus = deriveUserStatusFromReceipts(userReceipts);
+      Receipt.ReceiptStatus derivedUserStatus = deriveUserStatusFromReceipts(userReceipts);
+      Receipt.ReceiptStatus persistedUserStatus =
+          getPreviousUserStatus(userId, conversationId, messageSeq);
+      // Never report a status lower than the persisted one
+      Receipt.ReceiptStatus userStatus =
+          persistedUserStatus.compareTo(derivedUserStatus) >= 0
+              ? persistedUserStatus
+              : derivedUserStatus;
 
       MessageStatusResponse.RecipientStatus recipientStatus =
           new MessageStatusResponse.RecipientStatus();
       recipientStatus.setUserId(userId);
       recipientStatus.setUserStatus(userStatus.name());
 
-      List<MessageStatusResponse.DeviceStatus> deviceStatuses =
-          userReceipts.stream()
-              .sorted(Comparator.comparing(r -> r.getDeviceId().toString()))
-              .map(
-                  r -> {
-                    MessageStatusResponse.DeviceStatus ds =
-                        new MessageStatusResponse.DeviceStatus();
-                    ds.setDeviceId(r.getDeviceId());
-                    ds.setStatus(r.getStatus().name());
-                    return ds;
-                  })
-              .collect(Collectors.toList());
+      List<MessageStatusResponse.DeviceStatus> deviceStatuses = userReceipts.stream()
+          .sorted(Comparator.comparing(Receipt::getDeviceId))
+          .map(
+              r -> {
+                MessageStatusResponse.DeviceStatus ds = new MessageStatusResponse.DeviceStatus();
+                ds.setDeviceId(r.getDeviceId());
+                ds.setStatus(r.getStatus().name());
+                return ds;
+              })
+          .collect(Collectors.toList());
       recipientStatus.setDeviceStatuses(deviceStatuses);
       recipients.add(recipientStatus);
     }
@@ -395,4 +432,4 @@ public class ReceiptService {
       return statusTransitioned;
     }
   }
-}
+}
