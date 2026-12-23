@@ -350,4 +350,56 @@ class ReceiptServiceTest {
           assertThat(r.getDeviceStatuses()).isEmpty();
         });
   }
+
+  @Test
+  void getMessageStatus_blockedRecipientOmitted() {
+    Message msg = createMessage();
+    when(messages.findByConversationIdAndSeq(CONVERSATION_ID, MESSAGE_SEQ))
+        .thenReturn(Optional.of(msg));
+    UUID blockedUserId = UUID.fromString("00000000-0000-4000-8000-000000000033");
+    when(members.findUserIdsByConversationId(CONVERSATION_ID))
+        .thenReturn(List.of(SENDER_ID, USER_ID, blockedUserId));
+    when(receipts.findByConversationIdAndMessageSeq(CONVERSATION_ID, MESSAGE_SEQ))
+        .thenReturn(new ArrayList<>());
+    // Sender blocks blockedUserId
+    when(userServiceClient.getContactStatus(SENDER_ID, blockedUserId))
+        .thenReturn(Optional.of("BLOCKED"));
+    when(userServiceClient.getContactStatus(blockedUserId, SENDER_ID))
+        .thenReturn(Optional.empty());
+    when(userServiceClient.getContactStatus(SENDER_ID, USER_ID)).thenReturn(Optional.empty());
+    when(userServiceClient.getContactStatus(USER_ID, SENDER_ID)).thenReturn(Optional.empty());
+
+    io.phoenixseal.contracts.message.MessageStatusResponse response =
+        service.getMessageStatus(CONVERSATION_ID, MESSAGE_SEQ, SENDER_ID);
+
+    assertThat(response.getRecipients()).hasSize(1);
+    assertThat(response.getRecipients()).noneMatch(r -> r.getUserId().equals(blockedUserId));
+  }
+
+  @Test
+  void getMessageStatus_statusNeverRegressesBelowPersistedStatus() {
+    Message msg = createMessage();
+    when(messages.findByConversationIdAndSeq(CONVERSATION_ID, MESSAGE_SEQ))
+        .thenReturn(Optional.of(msg));
+    when(members.findUserIdsByConversationId(CONVERSATION_ID))
+        .thenReturn(List.of(SENDER_ID, USER_ID));
+    when(receipts.findByConversationIdAndMessageSeq(CONVERSATION_ID, MESSAGE_SEQ))
+        .thenReturn(new ArrayList<>());
+    // Persisted user status is READ even though no receipts resolve to this user
+    when(jdbc.queryForObject(anyString(), eq(String.class), any(), any(), any()))
+        .thenReturn("READ");
+    when(userServiceClient.getContactStatus(SENDER_ID, USER_ID)).thenReturn(Optional.empty());
+    when(userServiceClient.getContactStatus(USER_ID, SENDER_ID)).thenReturn(Optional.empty());
+
+    io.phoenixseal.contracts.message.MessageStatusResponse response =
+        service.getMessageStatus(CONVERSATION_ID, MESSAGE_SEQ, SENDER_ID);
+
+    assertThat(response.getRecipients())
+        .singleElement()
+        .satisfies(r -> {
+          assertThat(r.getUserId()).isEqualTo(USER_ID);
+          assertThat(r.getUserStatus()).isEqualTo("READ");
+          assertThat(r.getDeviceStatuses()).isEmpty();
+        });
+  }
 }
