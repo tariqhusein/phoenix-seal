@@ -15,7 +15,9 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.ToString;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
+import org.hibernate.type.SqlTypes;
 
 /** Device receipt for a message in a conversation. */
 @Entity
@@ -52,6 +54,7 @@ public class Receipt {
 
   @Enumerated(EnumType.STRING)
   @Column(name = "status", nullable = false)
+  @JdbcTypeCode(SqlTypes.NAMED_ENUM)
   private ReceiptStatus status = ReceiptStatus.PENDING;
 
   @Column(name = "client_message_id", nullable = false)
