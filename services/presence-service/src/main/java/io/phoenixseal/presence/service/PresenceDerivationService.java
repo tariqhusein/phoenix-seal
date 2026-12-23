@@ -6,6 +6,7 @@ import io.phoenixseal.presence.repository.DeviceHeartbeatRepository;
 import io.phoenixseal.presence.repository.PresenceOutboxRepository;
 import io.phoenixseal.presence.repository.UserPresenceStateRepository;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -113,12 +114,19 @@ public class PresenceDerivationService {
    * </ul>
    */
   private Mono<Void> updatePresenceState(UUID userId, String derivedPresence, Instant now) {
-    // Handle absent state row first: no emitted state exists
+    // Handle absent state row first: no emitted state exists. Wrap the lookup so an
+    // existing row and an absent row are distinguished before flatMapping; the handlers
+    // return Mono<Void>, which is empty on completion and would otherwise re-trigger
+    // switchIfEmpty after handling an existing state.
     return presenceStateRepository
         .findByUserId(userId)
+        .map(Optional::of)
+        .defaultIfEmpty(Optional.<UserPresenceState>empty())
         .flatMap(
-            currentState -> handleExistingState(currentState, derivedPresence, now))
-        .switchIfEmpty(handleAbsentState(userId, derivedPresence, now))
+            existingState ->
+                existingState
+                    .map(state -> handleExistingState(state, derivedPresence, now))
+                    .orElseGet(() -> handleAbsentState(userId, derivedPresence, now)))
         .as(transactionalOperator::transactional);
   }
 
