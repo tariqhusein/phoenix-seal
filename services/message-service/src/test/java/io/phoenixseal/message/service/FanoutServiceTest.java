@@ -29,6 +29,7 @@ class FanoutServiceTest {
   private ConversationMemberRefRepository members;
   private JdbcTemplate jdbc;
   private ObjectMapper objectMapper;
+  private OutboxRelay outbox;
   private FanoutService service;
 
   private static final UUID CONVERSATION_ID =
@@ -48,7 +49,8 @@ class FanoutServiceTest {
     members = mock(ConversationMemberRefRepository.class);
     jdbc = mock(JdbcTemplate.class);
     objectMapper = new ObjectMapper();
-    service = new FanoutService(receipts, members, jdbc, objectMapper);
+    outbox = mock(OutboxRelay.class);
+    service = new FanoutService(receipts, members, jdbc, objectMapper, outbox);
 
     // Default mocks
     when(jdbc.queryForObject(anyString(), eq(Boolean.class), any(), any()))
@@ -198,6 +200,33 @@ class FanoutServiceTest {
         eq(UUID.class), eq(CONVERSATION_ID), eq(MESSAGE_SEQ)))
         .thenReturn(checkpointDevice);
 
+    // The checkpointed device already has a receipt (idempotent); the other device does not
+    when(receipts.findByDeviceIdAndConversationIdAndMessageSeq(
+        any(), any(), any()))
+        .thenReturn(java.util.Optional.empty());
+    when(receipts.findByDeviceIdAndConversationIdAndMessageSeq(
+        RECIPIENT_DEVICE_1,
+        CONVERSATION_ID,
+        MESSAGE_SEQ))
+        .thenReturn(java.util.Optional.of(new Receipt()));
+    when(receipts.save(any(Receipt.class))).thenAnswer(inv -> inv.getArgument(0));
+    when(members.findUserIdsByConversationId(CONVERSATION_ID))
+        .thenReturn(List.of(SENDER_ID, UUID.randomUUID()));
+
+    service.processMessageCreated(createEventEnvelope(deviceIds));
+
+    // Should only save for the second device (first already has a receipt)
+    verify(receipts, org.mockito.Mockito.times(1)).save(any(Receipt.class));
+    // Should emit fanout.resumed.v1 since we resumed from checkpoint
+    verify(outbox).insert(any(io.phoenixseal.contracts.event.EventEnvelope.class), anyString());
+  }
+
+  @Test
+  void processMessageCreated_noCheckpoint_doesNotEmitFanoutResumed() {
+    final List<String> deviceIds = List.of(
+        RECIPIENT_DEVICE_1.toString(),
+        RECIPIENT_DEVICE_2.toString());
+
     when(receipts.findByDeviceIdAndConversationIdAndMessageSeq(any(), any(), any()))
         .thenReturn(java.util.Optional.empty());
     when(receipts.save(any(Receipt.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -206,7 +235,7 @@ class FanoutServiceTest {
 
     service.processMessageCreated(createEventEnvelope(deviceIds));
 
-    // Should only save for the second device (first was already processed)
-    verify(receipts, org.mockito.Mockito.times(1)).save(any(Receipt.class));
+    // Should NOT emit fanout.resumed.v1 when not resuming from checkpoint
+    verify(outbox, never()).insert(any(), anyString());
   }
 }

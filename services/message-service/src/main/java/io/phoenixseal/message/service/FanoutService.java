@@ -3,6 +3,7 @@ package io.phoenixseal.message.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.phoenixseal.contracts.event.EventEnvelope;
+import io.phoenixseal.contracts.event.FanoutResumedV1;
 import io.phoenixseal.contracts.event.MessageCreatedV1;
 import io.phoenixseal.message.domain.Receipt;
 import io.phoenixseal.message.repository.ConversationMemberRefRepository;
@@ -22,7 +23,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Fanout worker: creates initial PENDING receipts for all recipients on message.created.v1. */
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class FanoutService {
 
@@ -30,6 +30,29 @@ public class FanoutService {
   private final ConversationMemberRefRepository members;
   private final JdbcTemplate jdbc;
   private final ObjectMapper objectMapper;
+  private final OutboxRelay outbox;
+
+  /**
+   * Creates a new FanoutService.
+   *
+   * @param receipts receipt repository
+   * @param members conversation member repository
+   * @param jdbc JDBC template
+   * @param objectMapper JSON mapper
+   * @param outbox outbox relay for emitting fanout.resumed.v1 events
+   */
+  public FanoutService(
+      ReceiptRepository receipts,
+      ConversationMemberRefRepository members,
+      JdbcTemplate jdbc,
+      ObjectMapper objectMapper,
+      OutboxRelay outbox) {
+    this.receipts = receipts;
+    this.members = members;
+    this.jdbc = jdbc;
+    this.objectMapper = objectMapper;
+    this.outbox = outbox;
+  }
 
   /**
    * Processes a message.created.v1 event and creates PENDING receipts for all participant devices.
@@ -60,14 +83,15 @@ public class FanoutService {
         .filter(id -> !id.equals(senderUserId))
         .collect(Collectors.toList());
 
-    // Get or create checkpoint
-    String checkpointKey = getCheckpointKey(conversationId, messageSeq);
+    // Resume detection: a checkpoint with a last processed device means a previous run was
+    // interrupted. Emit fanout.resumed.v1 so operators can observe the recovery.
     UUID lastProcessedUserId = getCheckpointLastUserId(conversationId, messageSeq);
+    String correlationId = envelope.getCorrelationId();
 
-    boolean startedFromCheckpoint = lastProcessedUserId != null;
-    if (startedFromCheckpoint) {
+    if (lastProcessedUserId != null) {
       log.info("Resuming fanout from checkpoint for message {} in conversation {}",
           messageSeq, conversationId);
+      emitFanoutResumedEvent(conversationId, messageSeq, lastProcessedUserId, correlationId);
     }
 
     // For each participant user, we need their device IDs
@@ -87,12 +111,6 @@ public class FanoutService {
     int batchSize = 0;
     for (String deviceIdStr : recipientDeviceIds) {
       UUID deviceId = UUID.fromString(deviceIdStr);
-
-      // Skip if already processed (checkpoint)
-      if (startedFromCheckpoint && deviceId.equals(lastProcessedUserId)) {
-        startedFromCheckpoint = false;
-        continue;
-      }
 
       // Idempotent insert: upsert PENDING receipt
       createPendingReceiptIfNotExists(deviceId, conversationId, messageSeq);
@@ -117,6 +135,31 @@ public class FanoutService {
 
     log.info("Completed fanout for message {} in conversation {}: {} receipts created",
         messageSeq, conversationId, recipientDeviceIds.size());
+  }
+
+  private void emitFanoutResumedEvent(
+      UUID conversationId, Long messageSeq, UUID lastProcessedDeviceId, String correlationId) {
+    FanoutResumedV1 payload = new FanoutResumedV1();
+    payload.setConversationId(conversationId.toString());
+    payload.setMessageSeq(messageSeq);
+    payload.setLastProcessedDeviceId(lastProcessedDeviceId.toString());
+    payload.setResumedAt(Instant.now().toString());
+
+    EventEnvelope<FanoutResumedV1> envelope = EventEnvelope.of(payload);
+    envelope.setEventId(UUID.randomUUID().toString());
+    envelope.setType("fanout.resumed");
+    envelope.setVersion(1);
+    envelope.setOccurredAt(Instant.now().toString());
+    envelope.setProducer("message-service");
+    envelope.setCorrelationId(correlationId);
+    envelope.setConversationId(conversationId.toString());
+
+    try {
+      String headers = objectMapper.writeValueAsString(Map.of("correlationId", correlationId));
+      outbox.insert(envelope, headers);
+    } catch (JsonProcessingException e) {
+      throw new RuntimeException("Failed to serialize fanout.resumed.v1 event", e);
+    }
   }
 
   private void createPendingReceiptIfNotExists(
@@ -176,10 +219,6 @@ public class FanoutService {
             + "VALUES (?, ?, true, now()) ON CONFLICT (conversation_id, message_seq) "
             + "DO UPDATE SET completed = true, completed_at = now()";
     jdbc.update(sql, conversationId, messageSeq);
-  }
-
-  private String getCheckpointKey(UUID conversationId, Long messageSeq) {
-    return conversationId + ":" + messageSeq;
   }
 
   private static final int MAX_BATCH_SIZE = 50;
