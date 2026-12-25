@@ -19,6 +19,10 @@ import org.springframework.transaction.annotation.Transactional;
  * rows in the same transaction. A crash rolls both back, so a re-run deletes and announces
  * exactly once; only rows this transaction actually deleted (via {@code DELETE ... RETURNING})
  * get an event, which keeps overlapping runs from double-emitting.
+ *
+ * <p>Per story 4.2 (deletion linkage, Option A): the {@code message.deleted.v1} payload carries
+ * the message's optional {@code mediaId} so the Media Service can remove the blob and its
+ * metadata row idempotently.
  */
 @Service
 public class RetentionChunkWriter {
@@ -31,7 +35,7 @@ public class RetentionChunkWriter {
    * Wires the chunk writer to its JDBC template, JSON mapper, and outbox relay.
    *
    * @param jdbc the JDBC template for database access
-   * @param objectMapper the JSON object mapper
+   * @param objectMapper the JSON mapper
    * @param outboxRelay the outbox relay used to stage deletion events
    */
   public RetentionChunkWriter(
@@ -56,11 +60,15 @@ public class RetentionChunkWriter {
       UUID conversationId, Instant now, int chunkSize, String correlationId) {
     List<Candidate> candidates =
         jdbc.query(
-            "SELECT message_id, seq FROM messages WHERE conversation_id = ?"
+            "SELECT message_id, seq, media_id FROM messages WHERE conversation_id = ?"
                 + " AND retention_type = 'TIME_BASED' AND retention_ttl_days > 0"
                 + " AND created_at + (retention_ttl_days * INTERVAL '1 day') < ?"
                 + " ORDER BY created_at ASC, seq ASC LIMIT ?",
-            (rs, rowNum) -> new Candidate((UUID) rs.getObject("message_id"), rs.getLong("seq")),
+            (rs, rowNum) ->
+                new Candidate(
+                    (UUID) rs.getObject("message_id"),
+                    rs.getLong("seq"),
+                    (UUID) rs.getObject("media_id")),
             conversationId,
             Timestamp.from(now),
             chunkSize);
@@ -80,16 +88,22 @@ public class RetentionChunkWriter {
   @Transactional
   public ChunkResult deleteMessageCountChunk(
       UUID conversationId, int chunkSize, String correlationId) {
+    String sql =
+        "SELECT message_id, seq, media_id FROM ("
+            + " SELECT message_id, seq, media_id, retention_max_messages,"
+            + " ROW_NUMBER() OVER (PARTITION BY retention_max_messages, retention_policy_from"
+            + " ORDER BY seq DESC) AS rn"
+            + " FROM messages WHERE conversation_id = ?"
+            + " AND retention_type = 'MESSAGE_COUNT' AND retention_max_messages > 0"
+            + ") ranked WHERE rn > retention_max_messages ORDER BY seq ASC LIMIT ?";
     List<Candidate> candidates =
         jdbc.query(
-            "SELECT message_id, seq FROM ("
-                + " SELECT message_id, seq, retention_max_messages,"
-                + " ROW_NUMBER() OVER (PARTITION BY retention_max_messages,"
-                + " retention_policy_from ORDER BY seq DESC) AS rn"
-                + " FROM messages WHERE conversation_id = ?"
-                + " AND retention_type = 'MESSAGE_COUNT' AND retention_max_messages > 0"
-                + ") ranked WHERE rn > retention_max_messages ORDER BY seq ASC LIMIT ?",
-            (rs, rowNum) -> new Candidate((UUID) rs.getObject("message_id"), rs.getLong("seq")),
+            sql,
+            (rs, rowNum) ->
+                new Candidate(
+                    (UUID) rs.getObject("message_id"),
+                    rs.getLong("seq"),
+                    (UUID) rs.getObject("media_id")),
             conversationId,
             chunkSize);
     int deleted = deleteCandidates(conversationId, candidates, Instant.now(), correlationId);
@@ -109,11 +123,15 @@ public class RetentionChunkWriter {
               java.sql.PreparedStatement statement =
                   connection.prepareStatement(
                       "DELETE FROM messages WHERE message_id = ANY(?::uuid[])"
-                          + " RETURNING message_id, seq");
+                          + " RETURNING message_id, seq, media_id");
               statement.setArray(1, connection.createArrayOf("uuid", messageIds));
               return statement;
             },
-            (rs, rowNum) -> new Candidate((UUID) rs.getObject("message_id"), rs.getLong("seq")));
+            (rs, rowNum) ->
+                new Candidate(
+                    (UUID) rs.getObject("message_id"),
+                    rs.getLong("seq"),
+                    (UUID) rs.getObject("media_id")));
     for (Candidate candidate : deleted) {
       insertDeletedEvent(conversationId, candidate, deletedAt, correlationId);
     }
@@ -127,6 +145,10 @@ public class RetentionChunkWriter {
     payload.setMessageSeq(candidate.seq());
     payload.setDeletedAt(SendService.format(deletedAt));
     payload.setReason("RETENTION_EXPIRED");
+    // Deletion linkage: carry the message's mediaId (additive; null for text-only messages).
+    if (candidate.mediaId() != null) {
+      payload.setMediaId(candidate.mediaId().toString());
+    }
 
     EventEnvelope<MessageDeletedV1> envelope = EventEnvelope.of(payload);
     String deterministicId =
@@ -153,7 +175,7 @@ public class RetentionChunkWriter {
     outboxRelay.insert(envelope, headers);
   }
 
-  private record Candidate(UUID messageId, long seq) {}
+  private record Candidate(UUID messageId, long seq, UUID mediaId) {}
 
   /**
    * Outcome of one retention chunk.

@@ -9,6 +9,7 @@ import io.phoenixseal.contracts.event.MessageCreatedV1;
 import io.phoenixseal.contracts.message.Envelope;
 import io.phoenixseal.contracts.message.SendMessageRequest;
 import io.phoenixseal.contracts.problem.ProblemField;
+import io.phoenixseal.message.client.MediaServiceClient;
 import io.phoenixseal.message.domain.ConversationRetentionPolicy;
 import io.phoenixseal.message.repository.ConversationMemberRefRepository;
 import io.phoenixseal.message.repository.ConversationRefRepository;
@@ -52,8 +53,9 @@ public class SendService {
   private final JdbcTemplate jdbc;
   private final ObjectMapper objectMapper;
   private final IdempotencyHandler idempotency;
+  private final MediaServiceClient mediaClient;
 
-  /** Wires the send path to its repositories, JSON mapper, and idempotency handler. */
+  /** Wires the send path to its repositories, JSON mapper, idempotency and media client. */
   public SendService(
       ConversationRefRepository conversations,
       ConversationMemberRefRepository members,
@@ -62,7 +64,8 @@ public class SendService {
       ConversationRetentionPolicyRepository retentionPolicies,
       JdbcTemplate jdbc,
       ObjectMapper objectMapper,
-      IdempotencyHandler idempotency) {
+      IdempotencyHandler idempotency,
+      MediaServiceClient mediaClient) {
     this.conversations = conversations;
     this.members = members;
     this.sequences = sequences;
@@ -71,6 +74,7 @@ public class SendService {
     this.jdbc = jdbc;
     this.objectMapper = objectMapper;
     this.idempotency = idempotency;
+    this.mediaClient = mediaClient;
   }
 
   /**
@@ -97,6 +101,18 @@ public class SendService {
           403, "forbidden", "Caller is not a member of the conversation", null);
     }
 
+    final UUID mediaId = parseMediaId(request.getMediaId());
+    if (mediaId != null) {
+      MediaServiceClient.MediaInfo media =
+          mediaClient
+              .findConfirmedMedia(mediaId)
+              .orElseThrow(
+                  () -> new RequestRejectedException(404, "not-found", "Unknown media", null));
+      if (!conversationId.equals(media.conversationId())) {
+        throw new RequestRejectedException(404, "not-found", "Unknown media", null);
+      }
+    }
+
     Long seq = sequences.incrementSeq(conversationId);
     if (seq == null) {
       throw new RequestRejectedException(404, "not-found", "Unknown conversation", null);
@@ -104,15 +120,15 @@ public class SendService {
 
     String requestHash;
     try {
-      requestHash = canonicalHash(request);
+      requestHash = canonicalHash(request, mediaId);
     } catch (Exception e) {
       throw new RequestRejectedException(
           400, "validation-failed", "The request body is not acceptable", List.of());
     }
-    String clientMessageId = request.getClientMessageId();
+    final String clientMessageId = request.getClientMessageId();
 
-    UUID messageId = UUID.randomUUID();
-    String envelopesJson;
+    final UUID messageId = UUID.randomUUID();
+    final String envelopesJson;
     try {
       envelopesJson = objectMapper.writeValueAsString(request.getEnvelopes());
     } catch (JsonProcessingException e) {
@@ -134,9 +150,9 @@ public class SendService {
                 connection.prepareStatement(
                     "INSERT INTO messages (message_id, conversation_id, seq, sender_user_id,"
                         + " sender_device_id, client_message_id, content_type, envelopes,"
-                        + " request_hash, retention_type, retention_ttl_days,"
+                        + " media_id, request_hash, retention_type, retention_ttl_days,"
                         + " retention_max_messages, retention_policy_from)"
-                        + " VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?)"
+                        + " VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?)"
                         + " RETURNING message_id, created_at",
                     new String[] {"message_id", "created_at"});
             ps.setObject(1, messageId);
@@ -147,14 +163,15 @@ public class SendService {
             ps.setString(6, clientMessageId);
             ps.setString(7, "CIPHERTEXT");
             ps.setString(8, envelopesJson);
-            ps.setString(9, requestHash);
-            ps.setString(10, snapshot.getRetentionType());
-            setNullableInt(ps, 11, snapshot.getRetentionTtlDays());
-            setNullableInt(ps, 12, snapshot.getRetentionMaxMessages());
+            ps.setObject(9, mediaId);
+            ps.setString(10, requestHash);
+            ps.setString(11, snapshot.getRetentionType());
+            setNullableInt(ps, 12, snapshot.getRetentionTtlDays());
+            setNullableInt(ps, 13, snapshot.getRetentionMaxMessages());
             if (snapshot.getPolicyFrom() == null) {
-              ps.setNull(13, java.sql.Types.TIMESTAMP);
+              ps.setNull(14, java.sql.Types.TIMESTAMP);
             } else {
-              ps.setTimestamp(13, java.sql.Timestamp.from(snapshot.getPolicyFrom()));
+              ps.setTimestamp(14, java.sql.Timestamp.from(snapshot.getPolicyFrom()));
             }
             return ps;
           },
@@ -181,7 +198,8 @@ public class SendService {
         request.getContentType().name(),
         createdAt,
         request.getEnvelopes(),
-        correlationId);
+        correlationId,
+        mediaId);
 
     return new SendResult(
         messageId, conversationId, seq, clientMessageId, "CIPHERTEXT", createdAt, true);
@@ -227,7 +245,8 @@ public class SendService {
       String contentType,
       Instant createdAt,
       List<io.phoenixseal.contracts.message.Envelope> envelopes,
-      String correlationId) {
+      String correlationId,
+      UUID mediaId) {
     try {
       MessageCreatedV1 payload = new MessageCreatedV1();
       payload.setMessageId(messageId.toString());
@@ -243,6 +262,9 @@ public class SendService {
               .distinct()
               .sorted()
               .collect(Collectors.toList()));
+      if (mediaId != null) {
+        payload.setMediaId(mediaId.toString());
+      }
 
       EventEnvelope<MessageCreatedV1> envelope = EventEnvelope.of(payload);
       envelope.setEventId(messageId.toString());
@@ -274,7 +296,7 @@ public class SendService {
     }
   }
 
-  private String canonicalHash(SendMessageRequest request) throws Exception {
+  private String canonicalHash(SendMessageRequest request, UUID mediaId) throws Exception {
     ObjectMapper canon = new ObjectMapper();
     canon.configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
     List<Object> envelopeNodes =
@@ -292,6 +314,9 @@ public class SendService {
     root.put("conversationId", request.getConversationId());
     root.put("contentType", request.getContentType().name());
     root.put("envelopes", envelopeNodes);
+    if (mediaId != null) {
+      root.put("mediaId", mediaId.toString());
+    }
     String json = canon.writeValueAsString(root);
     return hex(MessageDigest.getInstance("SHA-256").digest(json.getBytes(StandardCharsets.UTF_8)));
   }
@@ -360,11 +385,20 @@ public class SendService {
       errors.add(field("/contentType", "required", "required"));
     }
 
-    String clientMessageId = request.getClientMessageId();
+    final String clientMessageId = request.getClientMessageId();
     if (clientMessageId == null || !clientMessageId.matches("^[A-Za-z0-9._:-]{1,128}$")) {
       errors.add(
           field(
               "/clientMessageId", "invalid-format", "must be 1-128 characters from A-Za-z0-9._:-"));
+    }
+
+    String mediaId = request.getMediaId();
+    if (mediaId != null) {
+      try {
+        UUID.fromString(mediaId);
+      } catch (IllegalArgumentException e) {
+        errors.add(field("/mediaId", "invalid-format", "must be a valid UUID"));
+      }
     }
 
     List<Envelope> envelopes = request.getEnvelopes();
@@ -424,6 +458,13 @@ public class SendService {
     }
 
     return errors;
+  }
+
+  private static UUID parseMediaId(String value) {
+    if (value == null || value.isBlank()) {
+      return null;
+    }
+    return UUID.fromString(value);
   }
 
   private static ProblemField field(String pointer, String code, String detail) {

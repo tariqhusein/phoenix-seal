@@ -17,6 +17,7 @@ Local dependencies for PhoenixSeal development.
 | **Gateway** | `http://localhost:8080` | API Gateway (routes to all services) |
 | **User Service** | `http://localhost:8082` | User/device/contact management |
 | **Presence Service** | `http://localhost:8083` | Device heartbeats, presence queries |
+| **Media Service** | `http://localhost:8090` | Presigned media URLs, metadata, blob deletion |
 
 ## Keycloak Configuration
 

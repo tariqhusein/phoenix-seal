@@ -8,7 +8,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-phoenixseal}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-phoenixseal}
       POSTGRES_DB: ${POSTGRES_DB:-phoenixseal}
-      POSTGRES_MULTIPLE_DATABASES: phoenixseal_user,phoenixseal_presence,phoenixseal_message,phoenixseal_conversation,phoenixseal_key,phoenixseal_notification,phoenixseal_retention
+      POSTGRES_MULTIPLE_DATABASES: phoenixseal_user,phoenixseal_presence,phoenixseal_message,phoenixseal_conversation,phoenixseal_key,phoenixseal_notification,phoenixseal_retention,phoenixseal_media
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
@@ -207,6 +207,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-phoenixseal}
       PHOENIXSEAL_KAFKA_BOOTSTRAP_SERVERS: redpanda:29092
       PHOENIXSEAL_USER_SERVICE_BASE_URL: http://user-service:8082
+      PHOENIXSEAL_MEDIA_SERVICE_BASE_URL: http://media-service:8090
     ports:
       - "8084:8084"
     depends_on:
@@ -216,8 +217,39 @@ services:
         condition: service_healthy
       user-service:
         condition: service_healthy
+      media-service:
+        condition: service_started
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8084/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  media-service:
+    build:
+      context: ../../
+      dockerfile: services/media-service/Dockerfile
+    container_name: phoenixseal-media-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/phoenixseal_media
+      POSTGRES_USER: ${POSTGRES_USER:-phoenixseal}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-phoenixseal}
+      PHOENIXSEAL_KAFKA_BOOTSTRAP_SERVERS: redpanda:29092
+      PHOENIXSEAL_MINIO_ENDPOINT: http://minio:9000
+      PHOENIXSEAL_MINIO_PUBLIC_ENDPOINT: http://localhost:9000
+      PHOENIXSEAL_MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
+      PHOENIXSEAL_MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    ports:
+      - "8090:8090"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8090/actuator/health"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -246,6 +278,7 @@ services:
       PHOENIXSEAL_USER_SERVICE_URI: http://user-service:8082
       PHOENIXSEAL_CONVERSATION_SERVICE_URI: http://conversation-service:8085
       PHOENIXSEAL_PRESENCE_SERVICE_URI: http://presence-service:8083
+      PHOENIXSEAL_MEDIA_SERVICE_URI: http://media-service:8090
       PHOENIXSEAL_KAFKA_BOOTSTRAP_SERVERS: redpanda:29092
       PHOENIXSEAL_KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/phoenixseal/protocol/openid-connect/certs
       PHOENIXSEAL_KEYCLOAK_ISSUER_URI: http://keycloak:8080/realms/phoenixseal
@@ -262,6 +295,8 @@ services:
         condition: service_healthy
       presence-service:
         condition: service_healthy
+      media-service:
+        condition: service_started
       redpanda:
         condition: service_healthy
     healthcheck:

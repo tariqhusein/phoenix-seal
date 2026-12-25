@@ -41,6 +41,7 @@
     <modules>
         <module>libs/common</module>
         <module>libs/contracts</module>
+        <module>services/media-service</module>
         <module>services/gateway</module>
         <module>services/key-service</module>
         <module>services/user-service</module>

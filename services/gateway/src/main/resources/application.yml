@@ -36,6 +36,10 @@ spring:
               uri: "${phoenixseal.routes.conversation-service-uri:http://localhost:8085}"
               predicates:
                 - Path=/api/v1/conversations/**
+            - id: media-service
+              uri: "${phoenixseal.routes.media-service-uri:http://localhost:8090}"
+              predicates:
+                - Path=/api/v1/media/**
   kafka:
     bootstrap-servers: ${PHOENIXSEAL_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
@@ -79,6 +83,7 @@ phoenixseal:
     presence-service-uri: ${PHOENIXSEAL_PRESENCE_SERVICE_URI:http://localhost:8083}
     message-service-uri: ${PHOENIXSEAL_MESSAGE_SERVICE_URI:http://localhost:8084}
     conversation-service-uri: ${PHOENIXSEAL_CONVERSATION_SERVICE_URI:http://localhost:8085}
+    media-service-uri: ${PHOENIXSEAL_MEDIA_SERVICE_URI:http://localhost:8090}
   realtime:
     websocket:
       ping-interval-seconds: 30

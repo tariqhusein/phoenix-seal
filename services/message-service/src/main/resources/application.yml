@@ -44,3 +44,5 @@ phoenixseal:
     chunk-size: 500
     conversation-created-topic: conversation.created.v1
     conversation-retention-updated-topic: conversation.retention.updated.v1
+  media-service:
+    base-url: ${PHOENIXSEAL_MEDIA_SERVICE_BASE_URL:http://localhost:8090}

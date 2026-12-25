@@ -65,4 +65,7 @@ public class Message {
 
   @Column(name = "retention_policy_from")
   private Instant retentionPolicyFrom;
+
+  @Column(name = "media_id")
+  private UUID mediaId;
 }

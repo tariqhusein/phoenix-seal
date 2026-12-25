@@ -79,6 +79,30 @@ class RetentionChunkWriterTest {
     assertThat(payload.getMessageSeq()).isEqualTo(100L);
     assertThat(payload.getReason()).isEqualTo("RETENTION_EXPIRED");
     assertThat(payload.getDeletedAt()).isNotBlank();
+    assertThat(payload.getMediaId()).isNull();
+  }
+
+  @Test
+  void deleteTimeBasedChunk_carriesMediaIdWhenMessageReferencedMedia() throws Exception {
+    UUID messageId = UUID.randomUUID();
+    UUID mediaId = UUID.randomUUID();
+    when(jdbc.query(contains("SELECT"), isA(RowMapper.class), any(), any(), any()))
+        .thenAnswer(inv -> mapRowWithMedia(inv.getArgument(1), messageId, 100L, mediaId));
+    when(jdbc.query(any(PreparedStatementCreator.class), isA(RowMapper.class)))
+        .thenAnswer(
+            invocation -> {
+              RowMapper<?> mapper = invocation.getArgument(1);
+              return mapRowWithMedia(mapper, messageId, 100L, mediaId);
+            });
+
+    RetentionChunkWriter.ChunkResult result =
+        writer.deleteTimeBasedChunk(CONVERSATION_ID, Instant.now(), 500, "corr-1");
+
+    assertThat(result.deletedCount()).isEqualTo(1);
+    ArgumentCaptor<EventEnvelope<?>> captor = ArgumentCaptor.forClass(EventEnvelope.class);
+    verify(outboxRelay).insert(captor.capture(), any(String.class));
+    MessageDeletedV1 payload = (MessageDeletedV1) captor.getValue().getPayload();
+    assertThat(payload.getMediaId()).isEqualTo(mediaId.toString());
   }
 
   @Test
@@ -154,6 +178,15 @@ class RetentionChunkWriterTest {
           RowMapper<?> mapper = invocation.getArgument(1);
           return mapRows(mapper, specs);
         };
+  }
+
+  private List<Object> mapRowWithMedia(
+      RowMapper<?> mapper, UUID messageId, long seq, UUID mediaId) throws Exception {
+    ResultSet rs = mock(ResultSet.class);
+    when(rs.getObject("message_id")).thenReturn(messageId);
+    when(rs.getLong("seq")).thenReturn(seq);
+    when(rs.getObject("media_id")).thenReturn(mediaId);
+    return List.of(mapper.mapRow(rs, 0));
   }
 
   private List<Object> mapRows(RowMapper<?> mapper, List<Map.Entry<UUID, Long>> specs)
