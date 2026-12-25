@@ -618,8 +618,14 @@ test("actual repository module inventory, graph, and parent strategy", () => {
     assert.ok(discovery.graph.get(service).has("contracts"), `${service} should depend on contracts`);
   }
   for (const module of discovery.modules) {
-    assert.equal(module.pom.version, "1.0.0");
-    assert.ok(module.xml.includes("<version>1.0.0</version>"));
+    // contracts has already been released at 1.1.0; every other module stays at 1.0.0.
+    if (module.id === "contracts") {
+      assert.equal(module.pom.version, "1.1.0");
+      assert.ok(module.xml.includes("<version>1.1.0</version>"));
+    } else {
+      assert.equal(module.pom.version, "1.0.0");
+      assert.ok(module.xml.includes("<version>1.0.0</version>"));
+    }
     assert.ok(
       !module.xml.includes("${project.version}"),
       `${module.id} must not use reactor-coupled project version expressions`
