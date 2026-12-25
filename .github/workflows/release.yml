@@ -47,6 +47,8 @@ jobs:
 
       - name: Setup Java
         uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
         with:
           distribution: temurin
           java-version: '21'
@@ -106,6 +108,17 @@ jobs:
               repo: context.repo.repo,
               body: `## Independent Release Dry-Run Results\n\`\`\`\n${output}\n\`\`\``
             });
+
+      - name: Verify Maven Packages authentication (temporary test)
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
+          MAVEN_USERNAME: ${{ github.actor }}
+          MAVEN_PASSWORD: ${{ secrets.GH_TOKEN }}
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: ./mvnw -B -ntp -N -f pom.xml deploy -DskipTests -DperformRelease=true
 
       - name: Execute independent releases (main)
         if: github.event_name == 'push'
