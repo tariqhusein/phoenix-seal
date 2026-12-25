@@ -160,6 +160,60 @@ export function setProjectVersion(xmlText, newVersion, label = "pom.xml") {
   return new XMLSerializer().serializeToString(document);
 }
 
+/**
+ * Update dependency version declarations within a POM XML text.
+ *
+ * For each `<dependency>` element whose `<artifactId>` matches a key in
+ * `depUpdates`, its `<version>` child text is replaced with the corresponding
+ * value.  Other XML (parent, properties, other dependencies, formatting) is
+ * preserved as much as possible via DOM manipulation and re-serialization.
+ *
+ * @param xmlText - The original pom.xml content as a string.
+ * @param depUpdates - A Map of `artifactId → newVersion` to apply.
+ * @returns The updated pom.xml content as a string.
+ */
+export function updateDependencyVersions(xmlText, depUpdates) {
+  if (!depUpdates || depUpdates.size === 0) return xmlText;
+  const document = parseXml(xmlText, "text/xml");
+  const project = document.documentElement;
+
+  // Helper: update version child of a dependency node.
+  function updateDependencyNodeVersion(node, newVersion) {
+    const versionNode = firstChild(node, "version");
+    if (versionNode) {
+      // Preserve existing formatting: replace text content of the version node.
+      while (versionNode.firstChild) {
+        versionNode.removeChild(versionNode.firstChild);
+      }
+      versionNode.appendChild(versionNode.ownerDocument.createTextNode(newVersion));
+    }
+  }
+
+  // Update dependencies section.
+  const depsNode = firstChild(project, "dependencies");
+  if (depsNode) {
+    for (const depNode of childElements(depsNode, "dependency")) {
+      const artifactId = elementText(depNode, "artifactId");
+      if (artifactId && depUpdates.has(artifactId)) {
+        updateDependencyNodeVersion(depNode, depUpdates.get(artifactId));
+      }
+    }
+  }
+
+  // Update dependencyManagement section (versions defined there).
+  const depMgmtNode = firstChild(project, "dependencyManagement");
+  if (depMgmtNode) {
+    for (const depNode of childElements(depMgmtNode, "dependency")) {
+      const artifactId = elementText(depNode, "artifactId");
+      if (artifactId && depUpdates.has(artifactId)) {
+        updateDependencyNodeVersion(depNode, depUpdates.get(artifactId));
+      }
+    }
+  }
+
+  return new XMLSerializer().serializeToString(document);
+}
+
 export function getOwnProjectVersion(xmlText, label = "pom.xml") {
   return parsePom(xmlText, label).version;
 }
