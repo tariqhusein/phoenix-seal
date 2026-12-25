@@ -12,7 +12,11 @@ import {
   tagExists,
 } from "./git.mjs";
 import { generateModuleReleaseNotes } from "./plan.mjs";
-import { getOwnProjectVersion, setProjectVersion } from "./xml.mjs";
+import {
+  getOwnProjectVersion,
+  setProjectVersion,
+  updateDependencyVersions,
+} from "./xml.mjs";
 
 function modulePomAbsolutePath(repoRoot, entry) {
   return path.join(repoRoot, ...entry.pomPath.split("/"));
@@ -45,6 +49,14 @@ export async function executeReleasePlan({
     env,
   });
 
+  // Map sibling module artifactIds to their next versions so that when each
+  // module is built and published, its internal dependencies on sibling
+  // modules reference the versions released by this same batch.
+  const depVersionUpdates = new Map();
+  for (const planned of plan.releases) {
+    depVersionUpdates.set(planned.id, planned.nextVersion);
+  }
+
   const released = [];
   for (const entry of plan.releases) {
     const pomAbsolutePath = modulePomAbsolutePath(repoRoot, entry);
@@ -65,11 +77,12 @@ export async function executeReleasePlan({
       config: plan.config,
       gitHead: getHead(repoRoot),
     });
-    const nextXml = setProjectVersion(
+    let nextXml = setProjectVersion(
       originalXml,
       entry.nextVersion,
       entry.pomPath
     );
+    nextXml = updateDependencyVersions(nextXml, depVersionUpdates);
     fs.writeFileSync(pomAbsolutePath, nextXml, "utf8");
 
     try {
