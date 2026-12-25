@@ -49,12 +49,14 @@ export async function executeReleasePlan({
     env,
   });
 
-  // Map each release entry's id to its next version so that when each module
-  // is built and published, its internal dependencies on sibling modules
-  // reference the versions released by this same batch.
+  // Map each discovered module's id to its target version so that when each
+  // module is built and published, its internal dependencies on sibling
+  // modules reference the versions of those siblings (released in this
+  // batch or already released).
   const depVersionUpdates = new Map();
-  for (const entry of plan.releases) {
-    depVersionUpdates.set(entry.id, entry.nextVersion);
+  for (const entry of plan.modules || []) {
+    if (!entry.id) continue;
+    depVersionUpdates.set(entry.id, entry.nextVersion || entry.currentVersion);
   }
 
   const released = [];
