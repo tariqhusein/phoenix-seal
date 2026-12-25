@@ -54,7 +54,6 @@ jobs:
           java-version: '21'
           cache: maven
           server-id: github
-          settings-path: ${{ github.workspace }}
           gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
           gpg-passphrase: ${{ secrets.GPG_PASSPHRASE }}
 
@@ -110,12 +109,10 @@ jobs:
             });
 
       - name: Verify Maven Packages authentication (temporary test)
-        if: github.event_name == 'push'
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
           MAVEN_USERNAME: ${{ github.actor }}
-          MAVEN_PASSWORD: ${{ secrets.GH_TOKEN }}
+          MAVEN_PASSWORD: ${{ github.token }}
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
         run: ./mvnw -B -ntp -N -f pom.xml deploy -DskipTests -DperformRelease=true
@@ -124,7 +121,7 @@ jobs:
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
           MAVEN_USERNAME: ${{ github.actor }}
           MAVEN_PASSWORD: ${{ github.token }}
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
