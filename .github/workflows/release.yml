@@ -108,15 +108,6 @@ jobs:
               body: `## Independent Release Dry-Run Results\n\`\`\`\n${output}\n\`\`\``
             });
 
-      - name: Verify Maven Packages authentication (temporary test)
-        env:
-          GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
-          MAVEN_USERNAME: ${{ github.actor }}
-          MAVEN_PASSWORD: ${{ github.token }}
-          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
-          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
-        run: ./mvnw -B -ntp -N -f pom.xml deploy -DskipTests -DperformRelease=true
-
       - name: Execute independent releases (main)
         if: github.event_name == 'push'
         env:
