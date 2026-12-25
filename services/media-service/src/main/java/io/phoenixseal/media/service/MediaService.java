@@ -341,13 +341,10 @@ public class MediaService {
   }
 
   private void recordExpiredPreviousUrl(UUID mediaId, Operation operation, Instant now) {
-    Optional<PresignedUrl> previous =
-        presignedUrls.findTopByMediaIdAndOperationOrderByCreatedAtDesc(mediaId, operation);
-    if (previous != null) {
-      previous
-          .filter(url -> url.getExpiresAt() != null && !url.getExpiresAt().isAfter(now))
-          .ifPresent(url -> metrics.expiredUrlFailure());
-    }
+    presignedUrls
+        .findTopByMediaIdAndOperationOrderByCreatedAtDesc(mediaId, operation)
+        .filter(url -> url.getExpiresAt() != null && !url.getExpiresAt().isAfter(now))
+        .ifPresent(url -> metrics.expiredUrlFailure());
   }
 
   private void ensureStorageAvailable() {
