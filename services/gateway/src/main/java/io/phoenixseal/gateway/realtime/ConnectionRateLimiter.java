@@ -7,6 +7,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
@@ -31,10 +32,10 @@ public class ConnectionRateLimiter {
    * @param meterRegistry metrics registry
    */
   public ConnectionRateLimiter(
-      @org.springframework.beans.factory.annotation.Value(
+      @Value(
               "${phoenixseal.realtime.rate-limit.max-attempts:10}")
           int maxAttempts,
-      @org.springframework.beans.factory.annotation.Value(
+      @Value(
               "${phoenixseal.realtime.rate-limit.window-seconds:60}")
           long windowSeconds,
       MeterRegistry meterRegistry) {

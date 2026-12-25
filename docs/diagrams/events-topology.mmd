@@ -1,0 +1,40 @@
+flowchart LR
+    %% Event Broker Topology — PhoenixSeal canonical events
+    %% Source: ADR-0002 §8, contract.yaml, docs/realtime-websocket-contract.md
+
+    subgraph Producers["Producers (own their message-db / presence-db / conversation-db / outbox)"]
+        MS["Message Service"] -->|"message.created.v1"| TOP1
+        NS["Notification Service"] -->|"message.status.v1"| TOP2
+        RW["Retention Worker"] -->|"message.deleted.v1"| TOP3
+        PS["Presence Service"] -->|"user.presence.v1"| TOP4
+        CS["Conversation Service"] -->|"conversation.created.v1"| TOP5
+        CS -->|"conversation.updated.v1 / retention.updated.v1"| TOP5b
+        CS -->|"conversation.participant.added / removed"| TOP6
+        CS -->|"conversation.record.requested / approved / revoked"| TOP6
+        US["User Service"] -->|"device.registered.v1 / device.removed.v1"| TOP7
+        KS["Key Service"] -->|"key.bundle.updated.v1"| TOP7
+    end
+
+    subgraph Bus["Redpanda / Kafka (Kafka protocol)"]
+        TOP1["message.created.v1"]
+        TOP2["message.status.v1"]
+        TOP3["message.deleted.v1"]
+        TOP4["user.presence.v1<br/>(topic: presence.events raw, wrapped v1)"]
+        TOP5["conversation.created.v1"]
+        TOP5b["conversation.updated.v1 / conversation.retention.updated.v1"]
+        TOP6["conversation.participant.added / removed, record.*"]
+        TOP7["device.registered.v1 / device.removed.v1"]
+    end
+
+    subgraph Consumers["Consumers (dedupe by (consumer, eventId), at-least-once)"]
+        NSc["Notification Service"] --> TOP1 & TOP2
+        PS2["Presence Service"] --> TOP4
+        RWc["Retention Worker"] --> TOP3
+        MSx["Message Service"] --> TOP5 & TOP5b & TOP6
+        GW["Gateway Realtime"] --> TOP1 & TOP2 & TOP3 & TOP4 & TOP5 & TOP5b & TOP6
+        RT["Realtime Gateway"] --> TOP1 & TOP2 & TOP3 & TOP4 & TOP5 & TOP5b & TOP6
+    end
+
+    %% Rules: message.created.v1 key = conversationId, 3 partitions, ordering ascending seq per conversation.
+    %% Rules: all other topics partition key = eventId or none (order only within a conversation's topic).
+    %% Rules: no ciphertext or keyMetadata on any event, payloads carry metadata only.

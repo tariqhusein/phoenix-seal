@@ -1,0 +1,34 @@
+sequenceDiagram
+    participant Dev as Device (recipient)
+    participant GW as API Gateway
+    participant MS as Message Service
+    participant DB as message-db
+    participant B as Redpanda (message.created.v1)
+
+    %% message.created.v1 triggers fanout: PENDING receipt per recipient device
+    B->>MS: consume message.created.v1 (dedupe by eventId)
+    MS->>DB: create receipts (status PENDING) for all recipient devices
+    DB-->>MS: committed
+
+    %% Device posts a receipt (POST /receipts)
+    Dev->>GW: POST /api/v1/receipts {conversationId, messageSeq, status: DELIVERED, clientMessageId}
+    GW->>MS: forward POST /receipts + X-Correlation-ID
+    MS->>DB: upsert receipt by (device_id, conversation_id, message_seq, client_message_id)
+    alt duplicate identical
+        DB-->>MS: existing row (200, no new row, no event)
+    else new status
+        DB-->>MS: upsert status (PENDING -> DELIVERED -> READ)
+        MS->>MS: derive userStatus = max(device statuses)
+        alt status transition
+            MS->>B: emit message.status.v1 {messageSeq, newStatus, deviceStatuses}
+            B-->>MS: ack
+        end
+    end
+    GW-->>Dev: 201 Created (new receipt) / 200 (idempotent)
+
+    %% Sender queries status
+    Dev->>GW: GET /api/v1/messages/{conversationId}/{seq}/status (sender only)
+    GW->>MS: forward GET
+    MS->>DB: read user_message_status, exclude blocked users
+    DB-->>MS: recipients [{userId, userStatus, deviceStatuses}]
+    MS-->>GW: 200 {recipients}

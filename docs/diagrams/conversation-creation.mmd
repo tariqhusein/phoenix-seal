@@ -1,0 +1,31 @@
+sequenceDiagram
+    participant U as User (signed in via Keycloak)
+    participant GW as API Gateway
+    participant CS as Conversation Service
+    participant CDB as conversation-db
+    participant B as Redpanda
+
+    U->>GW: POST /api/v1/conversations {type: GROUP, participants: [...], name?}
+    GW->>GW: validate JWT
+    GW->>CS: forward POST /conversations + X-Correlation-ID
+    CS->>CS: validate: max 20 participants, block/contact checks
+    alt BLOCKED_BY_RECIPIENT
+        CS-->>GW: 403 forbidden
+    else ok
+        CS->>CDB: insert conversation + membership rows (creator=ADMIN)
+        CDB-->>CS: committed
+        CS->>B: emit conversation.created.v1 {conversationId, participantIds, type, retentionPolicy}
+        B-->>CS: ack
+        CS-->>GW: 201 {conversationId}
+        GW-->>U: 201 Created
+    end
+
+    Note over CS,B: retention policy change: emit conversation.retention.updated.v1 (policy stored on row, not retroactive)
+
+    rect rgb(230, 255, 230)
+    %% participant add / remove / leave / record request
+    U->>GW: POST /api/v1/conversations/{id}/participants {userId}
+    U->>GW: DELETE /api/v1/conversations/{id}/participants/{userId}
+    U->>GW: POST /api/v1/conversations/{id}/record-request
+    Note over U,CS: each emits conversation.updated.v1 / conversation.participant.added.v1 / conversation.record.requested.v1 etc.
+    end

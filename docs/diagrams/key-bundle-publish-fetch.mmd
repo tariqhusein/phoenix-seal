@@ -1,0 +1,41 @@
+sequenceDiagram
+    participant D1 as Device A (publisher)
+    participant D2 as Device B (fetcher)
+    participant GW as API Gateway
+    participant KS as Key Service
+    participant KDB as key-db
+
+    %% Publish public key bundle (ADR-0002 §2.8)
+    D1->>GW: PUT /api/v1/users/U/devices/D/keys + dev JWT
+    GW->>GW: validate JWT, sub must equal path userId
+    GW->>KS: forward PUT /keys + X-Correlation-ID
+    KS->>KS: validate body, unknown fields rejected
+    KS->>KS: convert identityKey to Edwards, Bouncy Castle Ed25519.verify signedPreKey.signature
+    alt signature invalid
+        KS-->>D1: 400 validation-failed (never stored)
+    else valid
+        KS->>KDB: INSERT device_keys, signed_prekeys, one_time_prekeys
+        KDB-->>KS: 204 (public material only)
+        KS-->>GW: 204
+        GW-->>D1: 204 No Content
+    end
+
+    %% Fetch public key bundle for all devices of a user
+    D2->>GW: GET /api/v1/users/U/keys + dev JWT
+    GW->>KS: forward GET /users/U/keys + X-Correlation-ID
+    KS->>KDB: SELECT device_keys (highest signed_prekey per device)
+    alt consume one-time prekey
+        KS->>KDB: SELECT ... FOR UPDATE SKIP LOCKED (unused, max 1 per device)
+        KDB-->>KS: one_time_prekey (if any) + mark used in same transaction
+    else none left
+        KS-->>KS: oneTimePreKey = null
+    end
+    KS-->>GW: 200 { userId, devices[] }
+    GW-->>D2: 200 KeyBundleResponse
+    Note over D2,KDB: GET consumes one prekey: blind retries burn prekeys.
+
+    %% Idempotent republish
+    D1->>GW: PUT /api/v1/users/U/devices/D/keys (same bundle again)
+    GW->>KS: forward
+    KS->>KDB: upsert (userId, deviceId), republish with higher signedPreKey.keyId replaces current
+    KS-->>D1: 204 No Content

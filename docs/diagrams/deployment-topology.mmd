@@ -1,0 +1,47 @@
+flowchart LR
+    %% Deployment Topology — local compose stack vs OCI k3s target
+    %% Source: infra/compose/docker-compose.yml, phoenix-seal-gad.md §10
+
+    subgraph Compose["docker-compose.localstack<br/>Local Dev Stack"]
+        PG["Postgres (multi-DB)"] -->|"Port 5432"| PG2["phoenixseal-postgres"]
+        REDIS["Redis 7"] -->|"Port 6379"| R1["phoenixseal-redis"]
+        REDP["Redpanda"] -->|"Port 9092"| R2["phoenixseal-redpanda"]
+        REDPC["Redpanda Console"] -->|"Port 8089"| R3["phoenixseal-redpanda-console"]
+        KC["Keycloak 26.2"] -->|"Port 8088"| R4["phoenixseal-keycloak"]
+        MINIO["MinIO"] -->|"Ports 9000 / 9001"| R5["phoenixseal-minio"]
+        U1["User Service :8082"] --> PG
+        PS["Presence Service :8083"] --> PG
+        CS["Conversation Service :8085"] --> PG
+        MS["Message Service :8084"] --> PG
+        RW["Retention Worker :8087"] --> MS
+        GW["API Gateway :8080"] --> KC
+        GW --> U1
+        GW --> PS
+        GW --> CS
+        GW --> MS
+        GW --> RW
+    end
+
+    subgraph Cloud["OCI k3s cluster<br/>Always Free ARM"]
+        K3s["k3s single-node"] -->|"Pods"| KSP["Key Service"]
+        K3s --> UPP["User Service"]
+        K3s --> CSP["Conversation Service"]
+        K3s --> MSP["Message Service"]
+        K3s --> PSP["Presence Service"]
+        K3s --> RWP["Retention Worker"]
+        K3s --> GWP["API Gateway"]
+        K3s --> NSP["Notification Service"]
+        K3s --> MDP["Media Service"]
+        PGc["Postgres per service"] --> KSP
+        PGc --> UPP
+        PGc --> CSP
+        PGc --> MSP
+        PGc --> PSP
+        REDc["Redis"] --> PSP
+        REDp["Redpanda"] --> KSP & MSP & NSP & RWP
+        KC2["Keycloak"] --> GWP
+        OBJ["MinIO / R2 cloud"] --> MDP
+    end
+
+    style Compose fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px
+    style Cloud fill:#e3f2fd,stroke:#1565c0,stroke-width:2px

@@ -1,0 +1,63 @@
+flowchart LR
+    %% API Inventory — PhoenixSeal MVP
+    %% Source: ADR-0002, service OpenAPI specs, story 1.1
+
+    Client["Client device"] -->|"HTTPS · Bearer JWT"| GW["API Gateway :8080"]
+
+    GW --> KS
+    GW --> US
+    GW --> CS
+    GW --> MS
+    GW --> PS
+    GW --> RW
+    GW --> MD
+
+    subgraph KS["Key Service :8081"]
+        K1["PUT /api/v1/users/{userId}/devices/{devId}/keys<br/>sub must == userId · public material only"]
+        K2["GET /api/v1/users/{userId}/keys<br/>consumes one-time prekey"]
+        K3["GET /api/v1/users/{userId}/devices/{devId}/keys"]
+    end
+
+    subgraph US["User Service :8082"]
+        U1["POST /api/v1/users"]
+        U2["GET /api/v1/users/{id}"]
+        U3["GET /api/v1/users/me"]
+        U4["GET /api/v1/users/me/contacts"]
+        U5["POST /api/v1/users/me/blocks/{id}"]
+        U6["GET /api/v1/users/{id}/presence"]
+    end
+
+    subgraph CS["Conversation Service :8085"]
+        C1["POST /api/v1/conversations"]
+        C2["GET /api/v1/conversations"]
+        C3["GET /api/v1/conversations/{id}"]
+        C4["POST /api/v1/conversations/{id}/participants"]
+        C5["DELETE /api/v1/conversations/{id}/participants/{uid}"]
+        C6["PUT /api/v1/conversations/{id}/retention"]
+    end
+
+    subgraph MS["Message Service :8084"]
+        M1["POST /api/v1/messages"]
+        M2["GET /api/v1/conversations/{id}/messages<br/>keyset or long-poll"]
+        M3["GET /api/v1/messages/{id}/status"]
+        M4["POST /api/v1/messages/{id}/receipts"]
+        M5["GET /api/v1/messages/{id}/receipts"]
+    end
+
+    subgraph PS["Presence Service :8083"]
+        P1["PUT /api/v1/devices/{id}/heartbeat"]
+        P2["GET /api/v1/users/{id}/presence"]
+        P3["GET /api/v1/contacts/presence"]
+    end
+
+    subgraph RW["Retention Worker :8087"]
+        R1["POST /admin/retention/run"]
+    end
+
+    subgraph MD["Media Service :8080+"]
+        D1["POST /api/v1/media/uploads"]
+        D2["POST /api/v1/media/{id}/downloads"]
+    end
+
+    classDef endpoint fill:#fff3e0,stroke:#ef6c00,stroke-width:2px;
+    class K1,K2,K3,U1,U2,U3,U4,U5,U6,C1,C2,C3,C4,C5,C6,M1,M2,M3,M4,M5,P1,P2,P3,R1,D1,D2 endpoint;

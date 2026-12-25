@@ -1,0 +1,36 @@
+sequenceDiagram
+    participant P as Participant Device (client, encrypts locally)
+    participant GW as API Gateway
+    participant MD as Media Service
+    participant S3 as Object Storage (MinIO / R2)
+    participant B as Redpanda (message.deleted.v1)
+
+    P->>GW: POST /api/v1/media/uploads {conversationId, size <= 10MB, cipher: opaque}
+    GW->>MD: forward POST /media/uploads + JWT
+    MD->>MD: participant check (conversation membership)
+    alt size > 10 MB
+        MD-->>GW: 400 payload-too-large (nothing stored)
+    else ok
+        MD-->>P: 201 {mediaId, uploadUrl (short-lived, single-blob, scope: upload)}
+    end
+
+    Note over P,S3: Client encrypts blob locally, then uploads ciphertext directly to S3 via uploadUrl.
+    S3-->>P: blob stored (opaque bytes only, never transits app services)
+
+    P->>GW: POST /api/v1/media/uploads/{mediaId}/confirm {conversationId}
+    GW->>MD: forward confirm
+    MD->>MD: register attachment metadata (mediaId, conversationId, uploaderId, size, ciphertextRef)
+    MD-->>P: confirmed
+
+    P->>GW: POST /api/v1/media/{mediaId}/downloads (participant)
+    GW->>MD: forward
+    MD->>MD: participant check, emit downloadUrl (short-lived, single-blob, scope: download)
+    alt non-participant
+        MD-->>P: 404 (no existence leak)
+    else ok
+        MD-->>P: 200 {downloadUrl}
+    end
+
+    Note over P,S3: Download: fetch bytes via downloadUrl, decrypt locally.
+
+    Note over MD,B: Message may reference registered mediaId, message deletion or retention expiry removes blob + metadata together, idempotently.

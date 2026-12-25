@@ -1,0 +1,28 @@
+flowchart TD
+    %% Consistency Model — which operations are strong or eventual
+    %% Source: GAD §8.3 consistency table, ADR-0002 §3.2 / §8.5, epics' receipt/presence/retention rules
+
+    subgraph Strong["Strong (single local transaction)"]
+        S1["Send + seq + outbox row"]
+        S2["Idempotent send: (senderDeviceId, clientMessageId)"]
+        S3["Key bundle publish/verify"]
+    end
+
+    subgraph Eventual["Eventual (async, dedupe by eventId)"]
+        E1["Delivery/read receipts (device_receipts + user_message_status)"]
+        E2["Presence (device heartbeat → user presence)"]
+        E3["Retention deletion"]
+        E4["Conversation membership/retention policy changes (projection sync)"]
+        E5["Fanout checkpointing (restart recovery)"]
+    end
+
+    S1 -->|"strong"| Out["Message exists + seq assigned + outbox row, atomically"]
+    S2 -->|"retry safe"| Out
+    S3 -->|"public material only"| Out
+    E1 -->|"PENDING -> DELIVERED -> READ transitions, userStatus = max(device statuses)"| S1
+    E2 -->|"within TTL window (±hysteresis)"| S1
+    E3 -->|"message.deleted.v1 once per deleted message"| S1
+    E4 -->|"message rows snapshot policy at send time"| S3
+    E5 -->|"checkpoint resume, no duplicate derived status"| E1
+
+    Rule["Rule: 'my message was sent' is strongly consistent locally. Everyone else's view is eventually consistent."]

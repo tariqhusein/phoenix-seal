@@ -1,0 +1,23 @@
+sequenceDiagram
+    participant R as Retention Worker (scheduler)
+    participant MS as Message Service
+    participant CDB as conversation-db
+    participant MDB as message-db
+    participant B as Redpanda (message.deleted.v1)
+
+    Note over R,MS: Policy projection: message rows carry retention_type/ttl/max at send time (V3 migration)
+    R->>MS: scheduled sweep (per policy type)
+    MS->>MDB: select messages where expired (TIME_BASED: anchor + ttlDays < now, MESSAGE_COUNT: rank by seq > maxMessages)
+    alt expired rows
+        MS->>MDB: delete ciphertext rows (idempotent)
+        MS->>MDB: insert outbox row for message.deleted.v1
+        MS->>MDB: COMMIT
+    end
+    Note over R,MS: broker publish of message.deleted.v1 via outbox (at-least-once, dedupe by eventId)
+    R->>B: publish message.deleted.v1 (key=conversationId)
+    B-->>R: ack
+    B->>B: consumer receives exactly one event per deleted message
+
+    rect rgb(255, 230, 230)
+    Note over R,MS: Manual trigger: POST /admin/retention/run -> RetentionRunManager immediate run, overlapping run does not double-delete (idempotent)
+    end
