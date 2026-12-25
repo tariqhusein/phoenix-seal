@@ -128,7 +128,8 @@ public class HistoryService {
     String sql =
         """
         SELECT m.message_id, m.seq, m.sender_user_id, m.sender_device_id, m.client_message_id,
-               m.content_type, m.created_at, m.envelopes::text AS envelopes_json
+               m.content_type, m.created_at, m.envelopes::text AS envelopes_json,
+               m.media_id
           FROM messages m
          WHERE m.conversation_id = ?
            AND (?::bigint IS NULL OR m.seq > ?::bigint)
@@ -154,7 +155,8 @@ public class HistoryService {
     String sql =
         """
         SELECT m.message_id, m.seq, m.sender_user_id, m.sender_device_id, m.client_message_id,
-               m.content_type, m.created_at, m.envelopes::text AS envelopes_json
+               m.content_type, m.created_at, m.envelopes::text AS envelopes_json,
+               m.media_id
           FROM messages m
          WHERE m.conversation_id = ?
          ORDER BY m.seq DESC
@@ -174,6 +176,7 @@ public class HistoryService {
     view.setSenderDeviceId(row.senderDeviceId());
     view.setClientMessageId(row.clientMessageId());
     view.setContentType(row.contentType());
+    view.setMediaId(row.mediaId());
     view.setCreatedAt(SendService.format(row.createdAt()));
     EnvelopeView own = null;
     if (row.envelopesJson() != null && !row.envelopesJson().isBlank()) {
@@ -194,6 +197,10 @@ public class HistoryService {
     return view;
   }
 
+  private static UUID mediaId(String value) {
+    return value == null ? null : UUID.fromString(value);
+  }
+
   private static void sleepOneSecond() {
     try {
       Thread.sleep(1000);
@@ -210,7 +217,8 @@ public class HistoryService {
       String clientMessageId,
       String contentType,
       Instant createdAt,
-      String envelopesJson) {}
+      String envelopesJson,
+      UUID mediaId) {}
 
   private static final RowMapper<MessageRow> MESSAGE_ROW_MAPPER =
       (rs, rowNum) ->
@@ -222,5 +230,6 @@ public class HistoryService {
               rs.getString("client_message_id"),
               rs.getString("content_type"),
               ((java.sql.Timestamp) rs.getObject("created_at")).toInstant(),
-              rs.getString("envelopes_json"));
+              rs.getString("envelopes_json"),
+              mediaId(rs.getString("media_id")));
 }

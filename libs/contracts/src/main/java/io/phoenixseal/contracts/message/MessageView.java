@@ -1,6 +1,7 @@
 package io.phoenixseal.contracts.message;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import java.util.UUID;
 import lombok.Data;
@@ -18,7 +19,8 @@ import lombok.Data;
   "clientMessageId",
   "contentType",
   "createdAt",
-  "envelope"
+  "envelope",
+  "mediaId"
 })
 public class MessageView {
 
@@ -36,6 +38,9 @@ public class MessageView {
 
   @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'")
   private String createdAt;
+
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  private UUID mediaId;
 
   private EnvelopeView envelope;
 }

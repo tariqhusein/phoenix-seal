@@ -1,5 +1,6 @@
 package io.phoenixseal.contracts.event;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import java.util.List;
 import lombok.Data;
@@ -14,7 +15,8 @@ import lombok.Data;
   "clientMessageId",
   "contentType",
   "createdAt",
-  "recipientDeviceIds"
+  "recipientDeviceIds",
+  "mediaId"
 })
 public class MessageCreatedV1 {
 
@@ -33,4 +35,8 @@ public class MessageCreatedV1 {
   private String createdAt;
 
   private List<String> recipientDeviceIds;
+
+  /** Optional mediaId when the message references a registered media attachment. */
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  private String mediaId;
 }

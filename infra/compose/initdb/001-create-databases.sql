@@ -9,3 +9,4 @@ CREATE DATABASE phoenixseal_message;
 CREATE DATABASE phoenixseal_notification;
 CREATE DATABASE phoenixseal_presence;
 CREATE DATABASE phoenixseal_retention;
+CREATE DATABASE phoenixseal_media;
