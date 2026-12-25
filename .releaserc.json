@@ -30,27 +30,6 @@
           }
         ]
       }
-    ],
-    [
-      "@semantic-release/git",
-      {
-        "assets": [
-          "CHANGELOG.md",
-          "pom.xml",
-          "libs/common/pom.xml",
-          "libs/contracts/pom.xml",
-          "services/gateway/pom.xml",
-          "services/key-service/pom.xml",
-          "services/user-service/pom.xml",
-          "services/conversation-service/pom.xml",
-          "services/message-service/pom.xml",
-          "services/notification-service/pom.xml",
-          "services/presence-service/pom.xml",
-          "services/retention-worker/pom.xml"
-        ],
-        "message": "chore(release): ${nextRelease.version} [skip ci]\n\n${nextRelease.notes}",
-        "push": false
-      }
     ]
   ],
   "preset": "conventionalcommits",

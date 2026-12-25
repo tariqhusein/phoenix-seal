@@ -30,6 +30,11 @@ jobs:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
+          if [ -z "$DOCKERHUB_USERNAME" ] || [ -z "$DOCKERHUB_TOKEN" ]; then
+            echo "Docker Hub secrets unavailable (for example, Dependabot PR); skipping login."
+            printf '{}' > "$RUNNER_TEMP/podman-auth.json"
+            exit 0
+          fi
           printf '%s' "$DOCKERHUB_TOKEN" | podman login docker.io \
             --username "$DOCKERHUB_USERNAME" \
             --password-stdin \
@@ -47,4 +52,9 @@ jobs:
       - name: SonarCloud Scan
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        run: ./mvnw -B -ntp sonar:sonar -Psonar
+        run: |
+          if [ -z "$SONAR_TOKEN" ]; then
+            echo "SONAR_TOKEN unavailable (for example, Dependabot PR); skipping SonarCloud scan."
+            exit 0
+          fi
+          ./mvnw -B -ntp sonar:sonar -Psonar
