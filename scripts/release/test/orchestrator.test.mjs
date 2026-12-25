@@ -580,11 +580,14 @@ test("targeted POM update changes only the module version and preserves formatti
   const updated = setProjectVersion(pom, "9.8.7", "services/gateway/pom.xml");
   const before = parsePom(pom);
   const after = parsePom(updated);
-  assert.equal(before.version, "1.0.0");
   assert.equal(after.version, "9.8.7");
+  assert.equal(after.artifactId, before.artifactId);
   assert.equal(after.parent.version, before.parent.version);
   assert.deepEqual(after.dependencies, before.dependencies);
-  assert.equal(updated.replace("<version>9.8.7</version>", "<version>1.0.0</version>"), pom);
+  assert.equal(
+    updated.replace("<version>9.8.7</version>", `<version>${before.version}</version>`),
+    pom
+  );
   assert.match(updated, /\r\n|\n/);
 });
 
@@ -617,17 +620,29 @@ test("actual repository module inventory, graph, and parent strategy", () => {
     assert.ok(discovery.graph.get(service).has("common"), `${service} should depend on common`);
     assert.ok(discovery.graph.get(service).has("contracts"), `${service} should depend on contracts`);
   }
+  // Shared modules must be built and published before every consumer:
+  // the release executor follows discovery.modules order.
+  const order = discovery.modules.map((module) => module.id);
+  assert.ok(
+    order.indexOf("contracts") < order.indexOf("common"),
+    "contracts must be built before common"
+  );
+  for (const id of order) {
+    if (id === "contracts" || id === "common") continue;
+    assert.ok(
+      order.indexOf("contracts") < order.indexOf(id),
+      `contracts must be built before ${id}`
+    );
+    assert.ok(
+      order.indexOf("common") < order.indexOf(id),
+      `common must be built before ${id}`
+    );
+  }
   for (const module of discovery.modules) {
-    // contracts, common and conversation-service are already released at 1.1.0;
-    // every other module stays at 1.0.0.
-    const released = ["contracts", "common", "conversation-service"];
-    if (released.includes(module.id)) {
-      assert.equal(module.pom.version, "1.1.0");
-      assert.ok(module.xml.includes("<version>1.1.0</version>"));
-    } else {
-      assert.equal(module.pom.version, "1.0.0");
-      assert.ok(module.xml.includes("<version>1.0.0</version>"));
-    }
+    // Fresh baseline: every module declares its current version as 1.1.0;
+    // the next release run publishes 1.2.0 for all of them.
+    assert.equal(module.pom.version, "1.1.0");
+    assert.ok(module.xml.includes("<version>1.1.0</version>"));
     assert.ok(
       !module.xml.includes("${project.version}"),
       `${module.id} must not use reactor-coupled project version expressions`
