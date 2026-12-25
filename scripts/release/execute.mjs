@@ -70,7 +70,10 @@ export async function executeReleasePlan({
       );
     }
     if (tagExists(repoRoot, entry.nextTag)) {
-      throw new Error(`Release tag already exists for ${entry.id}: ${entry.nextTag}`);
+      logger.log(`Release tag already exists for ${entry.id}: ${entry.nextTag}; skipping module.`);
+      // Restore the original POM in case it was partially updated, then skip.
+      fs.writeFileSync(pomAbsolutePath, originalXml, "utf8");
+      continue;
     }
 
     const notes = await generateModuleReleaseNotes({
