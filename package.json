@@ -4,18 +4,23 @@
   "private": true,
   "description": "PhoenixSeal - E2E encrypted messaging backend",
   "scripts": {
-    "semantic-release": "semantic-release"
+    "release:plan": "node scripts/release/orchestrator.mjs --dry-run",
+    "release:dry-run": "node scripts/release/orchestrator.mjs --dry-run",
+    "release": "node scripts/release/orchestrator.mjs --execute",
+    "test": "node --test scripts/release/test/orchestrator.test.mjs",
+    "test:release": "node --test scripts/release/test/orchestrator.test.mjs"
   },
   "devDependencies": {
-    "semantic-release": "^25.0.9",
-    "@semantic-release/commit-analyzer": "^13.0.0",
-    "@semantic-release/release-notes-generator": "^14.0.0",
     "@semantic-release/changelog": "^6.0.0",
-    "@semantic-release/npm": "^13.2.0",
+    "@semantic-release/commit-analyzer": "^13.0.0",
+    "@semantic-release/exec": "^6.0.0",
     "@semantic-release/git": "^10.0.0",
     "@semantic-release/github": "^10.0.0",
-    "@semantic-release/exec": "^6.0.0",
-    "conventional-changelog-conventionalcommits": "^8.0.0"
+    "@semantic-release/npm": "^13.2.0",
+    "@semantic-release/release-notes-generator": "^14.0.0",
+    "@xmldom/xmldom": "^0.9.12",
+    "conventional-changelog-conventionalcommits": "^8.0.0",
+    "semantic-release": "^25.0.9"
   },
   "engines": {
     "node": ">=22.14.0"

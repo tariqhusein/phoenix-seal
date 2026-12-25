@@ -7,26 +7,36 @@ on:
     types: [opened, synchronize, reopened]
 
 permissions:
-  contents: write
+  contents: read
+  packages: write
   issues: write
   pull-requests: write
-  packages: write
 
+# Serialize release runs on main. Never cancel an in-flight release.
 concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: true
+  group: release-${{ github.event_name }}-${{ github.event_name == 'push' && 'main' || github.ref }}
+  cancel-in-progress: false
 
 jobs:
   release:
-    name: Semantic Release
+    name: Independent Semantic Release
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
+      - name: Generate GitHub App token
+        id: app-token
+        if: github.event_name == 'push'
+        uses: actions/create-github-app-token@a8d616148505b5069dccd32f177bb87d7f39123b # v2.1.1
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
+          token: ${{ github.event_name == 'push' && steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
 
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -46,98 +56,64 @@ jobs:
           gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
           gpg-passphrase: ${{ secrets.GPG_PASSPHRASE }}
 
-      - name: Install semantic-release
+      - name: Install release dependencies
         run: npm ci --ignore-scripts
         working-directory: ${{ github.workspace }}
 
       - name: Configure Git
+        env:
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if [ "${{ github.event_name }}" = "push" ] && [ -n "$APP_SLUG" ]; then
+            git config user.name "${APP_SLUG}[bot]"
+            git config user.email "${APP_SLUG}[bot]@users.noreply.github.com"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+          fi
 
       - name: Build and verify (PR only)
         if: github.event_name == 'pull_request'
         run: ./mvnw -B -ntp clean verify
 
-      - name: Run semantic-release (dry-run on PR)
+      - name: Test independent release planner (PR only)
         if: github.event_name == 'pull_request'
-        id: semantic_release_dryrun
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm run test:release
+
+      - name: Run independent release plan (PR dry-run)
+        if: github.event_name == 'pull_request'
+        id: release_plan
         run: |
-          echo "Running semantic-release in dry-run mode for PR #${{ github.event.number }}"
-          npm exec --ignore-scripts -- semantic-release --dry-run --no-ci
+          output="$(node scripts/release/orchestrator.mjs --dry-run)"
+          printf '%s\n' "$output"
+          {
+            echo 'plan<<RELEASE_PLAN_EOF'
+            printf '%s\n' "$output"
+            echo 'RELEASE_PLAN_EOF'
+          } >> "$GITHUB_OUTPUT"
 
       - name: Comment dry-run results on PR
-        if: github.event_name == 'pull_request' && steps.semantic_release_dryrun.outputs.dry_run_output != ''
+        if: github.event_name == 'pull_request' && steps.release_plan.outputs.plan != ''
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          RELEASE_PLAN: ${{ steps.release_plan.outputs.plan }}
         with:
           script: |
-            const output = `${{ steps.semantic_release_dryrun.outputs.dry_run_output }}`;
-            github.rest.issues.createComment({
-              issue_number: ${{ github.event.number }},
+            const output = process.env.RELEASE_PLAN || '';
+            await github.rest.issues.createComment({
+              issue_number: context.issue.number,
               owner: context.repo.owner,
               repo: context.repo.repo,
-              body: `## Semantic Release Dry-Run Results\n\`\`\`\n${output}\n\`\`\``
-            })
+              body: `## Independent Release Dry-Run Results\n\`\`\`\n${output}\n\`\`\``
+            });
 
-      - name: Run semantic-release (release on main)
+      - name: Execute independent releases (main)
         if: github.event_name == 'push'
         env:
-          GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
-          MAVEN_USERNAME: ${{ secrets.GITHUB_ACTOR }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MAVEN_USERNAME: ${{ github.actor }}
           MAVEN_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
-        run: |
-          echo "Running semantic-release for release on main"
-          npm exec --ignore-scripts -- semantic-release
-
-      - name: Create release version PR
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: |
-          RELEASE_FILES=(
-            CHANGELOG.md
-            pom.xml
-            libs/common/pom.xml
-            libs/contracts/pom.xml
-            services/gateway/pom.xml
-            services/key-service/pom.xml
-            services/user-service/pom.xml
-            services/conversation-service/pom.xml
-            services/message-service/pom.xml
-            services/notification-service/pom.xml
-            services/presence-service/pom.xml
-            services/retention-worker/pom.xml
-          )
-
-          if [ -z "$(git status --porcelain -- "${RELEASE_FILES[@]}")" ]; then
-            echo "No release version or changelog changes to commit."
-            exit 0
-          fi
-
-          VERSION=$(git tag --points-at HEAD --sort=-creatordate | sed -n 's/^v//p' | head -n 1)
-          if [ -z "$VERSION" ]; then
-            echo "No release tag found at HEAD; cannot determine version for release PR." >&2
-            exit 1
-          fi
-
-          BRANCH="release/v${VERSION}"
-          git checkout -b "$BRANCH"
-          git add -- "${RELEASE_FILES[@]}"
-          git commit -m "chore(release): v${VERSION}"
-          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}"
-          git push --force origin "$BRANCH"
-
-          if [ -z "$(gh pr list --repo "${{ github.repository }}" --head "$BRANCH" --json number --jq '.[0].number')" ]; then
-            gh pr create \
-              --repo "${{ github.repository }}" \
-              --base main \
-              --head "$BRANCH" \
-              --title "chore(release): v${VERSION}" \
-              --body "Automated release version bump and changelog update for v${VERSION}."
-          else
-            echo "Release PR for ${BRANCH} already exists."
-          fi
+        run: node scripts/release/orchestrator.mjs --execute

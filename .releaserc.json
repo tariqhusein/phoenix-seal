@@ -4,46 +4,29 @@
     "main"
   ],
   "plugins": [
-    "@semantic-release/commit-analyzer",
-    "@semantic-release/release-notes-generator",
     [
-      "@semantic-release/changelog",
+      "@semantic-release/commit-analyzer",
       {
-        "changelogFile": "CHANGELOG.md",
-        "changelogTitle": "# Changelog\n\nAll notable changes to this project will be documented in this file.\n"
+        "preset": "conventionalcommits"
       }
     ],
     [
-      "@semantic-release/exec",
+      "@semantic-release/release-notes-generator",
       {
-        "prepareCmd": "./mvnw -B -ntp versions:set -DnewVersion=${nextRelease.version} -DgenerateBackupPoms=false && ./mvnw -B -ntp versions:update-child-modules -DgenerateBackupPoms=false && ./mvnw -B -ntp versions:commit",
-        "publishCmd": "./mvnw -B -ntp clean verify deploy -DskipTests=false -DperformRelease=true"
+        "preset": "conventionalcommits",
+        "writerOpts": {
+          "groupBy": "type",
+          "commitGroupsSort": "title",
+          "commitsSort": [
+            "scope",
+            "subject"
+          ],
+          "noteGroupsSort": "title",
+          "notesSort": "compare"
+        }
       }
     ],
-    [
-      "@semantic-release/github",
-      {
-        "assets": [
-          {
-            "path": "CHANGELOG.md",
-            "label": "Changelog"
-          }
-        ]
-      }
-    ]
+    "@semantic-release/github"
   ],
-  "preset": "conventionalcommits",
-  "commitAnalyzer": {
-    "preset": "conventionalcommits"
-  },
-  "releaseNotesGenerator": {
-    "preset": "conventionalcommits",
-    "writerOpts": {
-      "groupBy": "type",
-      "commitGroupsSort": "title",
-      "commitsSort": ["scope", "subject"],
-      "noteGroupsSort": "title",
-      "notesSort": "compare"
-    }
-  }
+  "preset": "conventionalcommits"
 }

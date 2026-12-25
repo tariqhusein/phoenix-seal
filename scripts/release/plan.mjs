@@ -1,0 +1,398 @@
+import fs from "node:fs";
+import path from "node:path";
+import { analyzeCommits } from "@semantic-release/commit-analyzer";
+import { generateNotes } from "@semantic-release/release-notes-generator";
+import {
+  discoverModules,
+  effectiveInternalDependencyVersions,
+  ownInternalDependencyVersions,
+  readPomFromDisk,
+} from "./maven.mjs";
+import {
+  getCommitsSince,
+  getRepositoryUrl,
+  getTagCommit,
+  isReleaseCommit,
+  listMergedTags,
+  readFileAtRevision,
+} from "./git.mjs";
+import {
+  bumpVersion,
+  compareVersions,
+  isValidVersion,
+  pickHighestVersion,
+} from "./semver.mjs";
+
+const RELEASE_RANK = { patch: 1, minor: 2, major: 3 };
+const silentLogger = {
+  log() {},
+  error() {},
+  warn() {},
+  debug() {},
+};
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export function loadReleaseConfig(repoRoot) {
+  const configPath = path.join(repoRoot, ".releaserc.json");
+  let raw = {};
+  if (fs.existsSync(configPath)) {
+    raw = JSON.parse(fs.readFileSync(configPath, "utf8"));
+  }
+  const plugins = Array.isArray(raw.plugins) ? raw.plugins : [];
+  const pluginConfig = (name) => {
+    for (const entry of plugins) {
+      if (entry === name) return {};
+      if (Array.isArray(entry) && entry[0] === name) {
+        return { ...(entry[1] || {}) };
+      }
+    }
+    return {};
+  };
+  const preset = raw.preset || "conventionalcommits";
+  const analyzerConfig = {
+    preset,
+    ...(raw.releaseRules ? { releaseRules: raw.releaseRules } : {}),
+    ...(raw.commitAnalyzer || {}),
+    ...pluginConfig("@semantic-release/commit-analyzer"),
+  };
+  if (!analyzerConfig.preset) analyzerConfig.preset = preset;
+  const notesConfig = {
+    preset,
+    ...(raw.releaseNotesGenerator || {}),
+    ...pluginConfig("@semantic-release/release-notes-generator"),
+  };
+  if (!notesConfig.preset) notesConfig.preset = preset;
+  const githubConfig = {
+    ...pluginConfig("@semantic-release/github"),
+  };
+  return { raw, analyzerConfig, notesConfig, githubConfig };
+}
+
+export function resolveModuleBaseline(repoRoot, module, allTags = null) {
+  const tags = allTags || listMergedTags(repoRoot);
+  const moduleRegex = new RegExp(
+    `^${escapeRegExp(module.id)}-v(\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?)$`
+  );
+  const moduleTags = tags
+    .filter((tag) => tag.startsWith(`${module.id}-v`))
+    .map((tag) => {
+      const match = moduleRegex.exec(tag);
+      return match && isValidVersion(match[1]) ? { tag, version: match[1] } : null;
+    })
+    .filter(Boolean);
+  if (moduleTags.length > 0) {
+    const latestVersion = pickHighestVersion(moduleTags.map((entry) => entry.version));
+    const latest = moduleTags.find((entry) => entry.version === latestVersion);
+    return {
+      kind: "module",
+      tag: latest.tag,
+      version: latest.version,
+      commit: getTagCommit(repoRoot, latest.tag),
+    };
+  }
+
+  // Migration fallback: before a module has its own namespaced tag, the last
+  // repository-wide release tag (vX.Y.Z) is used as the historical baseline.
+  const legacyRegex = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
+  const legacyTags = tags
+    .map((tag) => {
+      const match = legacyRegex.exec(tag);
+      return match && isValidVersion(match[1]) ? { tag, version: match[1] } : null;
+    })
+    .filter(Boolean);
+  if (legacyTags.length > 0) {
+    const latestVersion = pickHighestVersion(legacyTags.map((entry) => entry.version));
+    const latest = legacyTags.find((entry) => entry.version === latestVersion);
+    return {
+      kind: "legacy",
+      tag: latest.tag,
+      version: latest.version,
+      commit: getTagCommit(repoRoot, latest.tag),
+    };
+  }
+  return null;
+}
+
+function highestReleaseType(left, right) {
+  if (!left) return right || null;
+  if (!right) return left;
+  return RELEASE_RANK[left] >= RELEASE_RANK[right] ? left : right;
+}
+
+function filesTouchingModule(files, modulePath) {
+  const prefix = `${modulePath}/`;
+  return files.filter((file) => file === modulePath || file.startsWith(prefix));
+}
+
+function detectExplicitDependencyUpdates({
+  repoRoot,
+  baseline,
+  module,
+  discovery,
+  fileCache,
+  headPomCache,
+}) {
+  if (!baseline) return [];
+  const baselinePom = readFileAtRevision(
+    repoRoot,
+    baseline.tag,
+    module.pomPath,
+    fileCache
+  );
+  if (!baselinePom) return [];
+  const readBaselinePom = (filePath) =>
+    readFileAtRevision(repoRoot, baseline.tag, filePath, fileCache);
+  const readHeadPom = (filePath) => {
+    if (!headPomCache.has(filePath)) {
+      headPomCache.set(filePath, readPomFromDisk(repoRoot)(filePath));
+    }
+    return headPomCache.get(filePath);
+  };
+  const before = ownInternalDependencyVersions(
+    module.path,
+    baselinePom,
+    readBaselinePom,
+    discovery.internalGroupId,
+    discovery.internalArtifactIds
+  );
+  const after = ownInternalDependencyVersions(
+    module.path,
+    module.xml,
+    readHeadPom,
+    discovery.internalGroupId,
+    discovery.internalArtifactIds
+  );
+  const changes = [];
+  let baselineEffective = null;
+
+  // Compare only versions the module itself controls. If a module switches from
+  // an inherited/central version to an explicit module-local version, compare
+  // against the previously effective version unless that baseline was an
+  // unversioned SNAPSHOT scaffold (the one-time migration baseline).
+  for (const [artifactId, newEntry] of Object.entries(after)) {
+    const oldEntry = before[artifactId];
+    if (oldEntry) {
+      if (oldEntry.version !== newEntry.version) {
+        changes.push({
+          artifactId,
+          groupId: newEntry.groupId,
+          previousVersion: oldEntry.version,
+          version: newEntry.version,
+        });
+      }
+      continue;
+    }
+    if (baselineEffective === null) {
+      baselineEffective = effectiveInternalDependencyVersions(
+        module.path,
+        baselinePom,
+        readBaselinePom,
+        discovery.internalGroupId,
+        discovery.internalArtifactIds
+      );
+    }
+    const oldEffective = baselineEffective[artifactId];
+    if (!oldEffective) continue;
+    if (/-SNAPSHOT$/i.test(oldEffective.version)) continue;
+    if (oldEffective.version !== newEntry.version) {
+      changes.push({
+        artifactId,
+        groupId: newEntry.groupId,
+        previousVersion: oldEffective.version,
+        version: newEntry.version,
+      });
+    }
+  }
+  changes.sort((a, b) => a.artifactId.localeCompare(b.artifactId));
+  return changes;
+}
+
+export async function buildReleasePlan({ repoRoot, config } = {}) {
+  if (!repoRoot) throw new Error("repoRoot is required");
+  const releaseConfig = config || loadReleaseConfig(repoRoot);
+  const discovery = discoverModules(repoRoot);
+  const allMergedTags = listMergedTags(repoRoot);
+  const gitCache = { ranges: new Map(), commits: new Map() };
+  const fileCache = new Map();
+  const headPomCache = new Map();
+  const planModules = [];
+
+  for (const module of discovery.modules) {
+    const baseline = resolveModuleBaseline(repoRoot, module, allMergedTags);
+    if (
+      baseline &&
+      baseline.kind === "module" &&
+      compareVersions(module.pom.version, baseline.version) !== 0
+    ) {
+      throw new Error(
+        `Module ${module.id} POM version ${module.pom.version} does not match latest release tag ${baseline.tag}`
+      );
+    }
+
+    const allCommits = getCommitsSince(
+      repoRoot,
+      baseline?.tag || null,
+      gitCache
+    );
+    const commits = allCommits
+      .filter((commit) => !isReleaseCommit(commit))
+      .map((commit) => ({
+        ...commit,
+        relevantFiles: filesTouchingModule(commit.files, module.path),
+      }))
+      .filter((commit) => commit.relevantFiles.length > 0);
+
+    let semanticReleaseType = null;
+    if (commits.length > 0) {
+      semanticReleaseType = await analyzeCommits(releaseConfig.analyzerConfig, {
+        commits: commits.map((commit) => ({
+          hash: commit.hash,
+          message: commit.message,
+        })),
+        cwd: repoRoot,
+        logger: silentLogger,
+      });
+    }
+
+    const dependencyChanges = detectExplicitDependencyUpdates({
+      repoRoot,
+      baseline,
+      module,
+      discovery,
+      fileCache,
+      headPomCache,
+    });
+    const releaseType = highestReleaseType(
+      semanticReleaseType,
+      dependencyChanges.length > 0 ? "patch" : null
+    );
+
+    let reason;
+    if (semanticReleaseType && dependencyChanges.length > 0) {
+      const updates = dependencyChanges
+        .map(
+          (change) =>
+            `${change.artifactId} ${change.previousVersion} -> ${change.version}`
+        )
+        .join(", ");
+      reason = `conventional commit (${semanticReleaseType}) and explicit internal dependency update (${updates})`;
+    } else if (semanticReleaseType) {
+      reason = `conventional commit (${semanticReleaseType})`;
+    } else if (dependencyChanges.length > 0) {
+      reason = `internal dependency explicitly updated (${dependencyChanges
+        .map(
+          (change) =>
+            `${change.artifactId} ${change.previousVersion} -> ${change.version}`
+        )
+        .join(", ")})`;
+    } else {
+      reason = "No relevant changes";
+    }
+
+    const nextVersion = releaseType
+      ? bumpVersion(module.pom.version, releaseType)
+      : null;
+    const nextTag = nextVersion
+      ? `${module.artifactId}-v${nextVersion}`
+      : null;
+
+    planModules.push({
+      ...module,
+      module,
+      baseline,
+      commits: commits.map((commit) => ({
+        hash: commit.hash,
+        message: commit.message.split(/\r?\n/, 1)[0],
+        relevantFiles: commit.relevantFiles,
+      })),
+      semanticReleaseType,
+      dependencyChanges,
+      releaseType,
+      currentVersion: module.pom.version,
+      nextVersion,
+      nextTag,
+      reason,
+      action: releaseType ? "RELEASE" : "SKIP",
+    });
+  }
+
+  return {
+    repoRoot,
+    config: releaseConfig,
+    root: {
+      ...discovery.root,
+      action: "NOT RELEASED",
+      currentVersion: discovery.root.version,
+      nextVersion: null,
+      reason:
+        "Root parent POM is fixed build infrastructure and has no independent release stream",
+    },
+    modules: planModules,
+    releases: planModules.filter((entry) => entry.action === "RELEASE"),
+  };
+}
+
+export function formatReleasePlan(plan) {
+  const lines = ["Independent release analysis", ""];
+  for (const entry of plan.modules) {
+    lines.push(entry.id);
+    lines.push(`  Current version: ${entry.currentVersion}`);
+    lines.push(`  Next version:    ${entry.nextVersion || "-"}`);
+    lines.push(`  Reason:          ${entry.reason}`);
+    lines.push(`  Action:          ${entry.action}`);
+    lines.push("");
+  }
+  lines.push(`root-parent (${plan.root.artifactId})`);
+  lines.push(`  Current version: ${plan.root.currentVersion} (fixed build descriptor)`);
+  lines.push(`  Next version:    -`);
+  lines.push(`  Reason:          ${plan.root.reason}`);
+  lines.push(`  Action:          ${plan.root.action}`);
+  return lines.join("\n");
+}
+
+function safeRepositoryUrl(repoRoot) {
+  const fallback = "https://github.com/tariqhusein/phoenix-seal.git";
+  try {
+    const candidate = getRepositoryUrl(repoRoot);
+    const parsed = new URL(candidate);
+    if (["http:", "https:", "ssh:"].includes(parsed.protocol)) {
+      return candidate;
+    }
+  } catch {
+    // Fall through to the canonical repository URL for local/file remotes.
+  }
+  return fallback;
+}
+
+export async function generateModuleReleaseNotes({
+  repoRoot,
+  entry,
+  config,
+  gitHead,
+}) {
+  const releaseConfig = config || loadReleaseConfig(repoRoot);
+  const repositoryUrl = safeRepositoryUrl(repoRoot);
+  const lastRelease = entry.baseline
+    ? { gitTag: entry.baseline.tag, gitHead: entry.baseline.commit }
+    : { gitTag: null, gitHead: null };
+  const notes = await generateNotes(releaseConfig.notesConfig, {
+    commits: entry.commits.map((commit) => ({
+      hash: commit.hash,
+      message: commit.message,
+    })),
+    lastRelease,
+    nextRelease: {
+      version: entry.nextVersion,
+      gitTag: entry.nextTag,
+      gitHead: gitHead || "HEAD",
+      name: `${entry.artifactId} v${entry.nextVersion}`,
+    },
+    options: { repositoryUrl },
+    cwd: repoRoot,
+    logger: silentLogger,
+  });
+  return notes || `Release ${entry.artifactId} ${entry.nextVersion}`;
+}
