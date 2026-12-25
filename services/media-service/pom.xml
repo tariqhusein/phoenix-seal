@@ -10,7 +10,7 @@
         <relativePath>../../pom.xml</relativePath>
     </parent>
     <artifactId>media-service</artifactId>
-    <version>1.0.0</version>
+    <version>1.1.0</version>
     <name>PhoenixSeal Media Service</name>
     <description>PhoenixSeal Media Service: presigned upload/download, media metadata, blob removal</description>
     <dependencies>
