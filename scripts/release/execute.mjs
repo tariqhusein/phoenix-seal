@@ -49,12 +49,12 @@ export async function executeReleasePlan({
     env,
   });
 
-  // Map sibling module artifactIds to their next versions so that when each
-  // module is built and published, its internal dependencies on sibling
-  // modules reference the versions released by this same batch.
+  // Map each release entry's id to its next version so that when each module
+  // is built and published, its internal dependencies on sibling modules
+  // reference the versions released by this same batch.
   const depVersionUpdates = new Map();
-  for (const planned of plan.releases) {
-    depVersionUpdates.set(planned.id, planned.nextVersion);
+  for (const entry of plan.releases) {
+    depVersionUpdates.set(entry.id, entry.nextVersion);
   }
 
   const released = [];
