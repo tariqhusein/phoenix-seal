@@ -6,16 +6,17 @@
     <parent>
         <groupId>io.phoenixseal</groupId>
         <artifactId>phoenix-seal-platform</artifactId>
-        <version>0.1.0-SNAPSHOT</version>
+        <version>1.0.0</version>
         <relativePath>../../pom.xml</relativePath>
     </parent>
     <artifactId>gateway</artifactId>
+    <version>1.0.0</version>
     <name>PhoenixSeal Gateway</name>
     <dependencies>
         <dependency>
             <groupId>io.phoenixseal</groupId>
             <artifactId>common</artifactId>
-            <version>${project.version}</version>
+            <version>1.0.0</version>
             <exclusions>
                 <exclusion>
                     <groupId>org.springframework.boot</groupId>
@@ -30,7 +31,7 @@
         <dependency>
             <groupId>io.phoenixseal</groupId>
             <artifactId>contracts</artifactId>
-            <version>${project.version}</version>
+            <version>1.0.0</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

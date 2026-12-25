@@ -7,7 +7,8 @@
 
     <groupId>io.phoenixseal</groupId>
     <artifactId>phoenix-seal-platform</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <!-- Fixed build-descriptor version. This parent is not an independently released product. -->
+    <version>1.0.0</version>
     <packaging>pom</packaging>
 
     <name>PhoenixSeal Platform</name>
@@ -125,14 +126,29 @@
         <repository>
             <id>github</id>
             <name>GitHub Packages</name>
-            <url>https://maven.pkg.github.io/tariqhusein/phoenix-seal</url>
+            <url>https://maven.pkg.github.com/tariqhusein/phoenix-seal</url>
         </repository>
         <snapshotRepository>
             <id>github</id>
             <name>GitHub Packages Snapshots</name>
-            <url>https://maven.pkg.github.io/tariqhusein/phoenix-seal</url>
+            <url>https://maven.pkg.github.com/tariqhusein/phoenix-seal</url>
         </snapshotRepository>
     </distributionManagement>
+
+    <!-- Allow reactor builds and external consumers to resolve published internal modules. -->
+    <repositories>
+        <repository>
+            <id>github</id>
+            <name>GitHub Packages</name>
+            <url>https://maven.pkg.github.com/tariqhusein/phoenix-seal</url>
+            <releases>
+                <enabled>true</enabled>
+            </releases>
+            <snapshots>
+                <enabled>false</enabled>
+            </snapshots>
+        </repository>
+    </repositories>
 
     <build>
         <pluginManagement>
