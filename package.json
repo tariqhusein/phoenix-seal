@@ -7,8 +7,8 @@
     "release:plan": "node scripts/release/orchestrator.mjs --dry-run",
     "release:dry-run": "node scripts/release/orchestrator.mjs --dry-run",
     "release": "node scripts/release/orchestrator.mjs --execute",
-    "test": "node --test scripts/release/test",
-    "test:release": "node --test scripts/release/test"
+    "test": "node --test scripts/release/test/orchestrator.test.mjs",
+    "test:release": "node --test scripts/release/test/orchestrator.test.mjs"
   },
   "devDependencies": {
     "@semantic-release/changelog": "^6.0.0",
