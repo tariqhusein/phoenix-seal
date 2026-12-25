@@ -61,24 +61,35 @@ async function findExistingRelease({ tag, env }) {
   if (!token) return null;
   const { owner, repo } = githubRepoParts(env);
   const apiBase = env.GITHUB_API_URL || "https://api.github.com";
-  const response = await fetch(
-    `${apiBase}/repos/${owner}/${repo}/releases/tags/${encodeURIComponent(tag)}`,
-    {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-      },
-    }
-  );
-  if (response.status === 404) return null;
-  if (!response.ok) {
-    const body = await response.text();
-    throw new Error(
-      `GitHub API failed checking release for ${tag} (${response.status}): ${body}`
+  try {
+    const response = await fetch(
+      `${apiBase}/repos/${owner}/${repo}/releases/tags/${encodeURIComponent(tag)}`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/vnd.github+json",
+          "X-GitHub-Api-Version": "2022-11-28",
+        },
+      }
     );
+    if (response.status === 404) return null;
+    if (!response.ok) {
+      const body = await response.text();
+      throw new Error(
+        `GitHub API failed checking release for ${tag} (${response.status}): ${body}`
+      );
+    }
+    return await response.json();
+  } catch (error) {
+    // Transient network or TLS failures must not abort a production release
+    // run mid-flight: treat the check as "no existing release" and let the
+    // publisher decide. Releasing a module whose tag already exists is
+    // guarded separately by the local tag-exists check in execute.mjs.
+    console.warn(
+      `Could not check whether a GitHub Release already exists for ${tag} (${error.message}); assuming none and proceeding.`
+    );
+    return null;
   }
-  return response.json();
 }
 
 export function createRealPublisher({ logger = console } = {}) {
