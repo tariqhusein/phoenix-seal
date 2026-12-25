@@ -4,7 +4,12 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { buildReleasePlan, formatReleasePlan, loadReleaseConfig } from "../plan.mjs";
+import {
+  buildReleasePlan,
+  formatReleasePlan,
+  generateModuleReleaseNotes,
+  loadReleaseConfig,
+} from "../plan.mjs";
 import { executeReleasePlan } from "../execute.mjs";
 import { discoverModules } from "../maven.mjs";
 import { listMergedTags, runGit, tagExists } from "../git.mjs";
@@ -527,6 +532,25 @@ test("15b. subsequent release resolves its own namespaced tag baseline and incre
   assert.equal(serviceA.nextTag, "service-a-v1.1.1");
   assert.equal(planById(secondPlan).common.action, "SKIP");
   assert.equal(secondPlan.root.action, "NOT RELEASED");
+});
+
+test("release notes tolerate non-URL local remotes", async (t) => {
+  const repo = createTestRepo(t);
+  runGit(repo.repoRoot, ["remote", "set-url", "origin", "/tmp/local-remote.git"]);
+  writeSourceChange(
+    repo.repoRoot,
+    "services/service-a",
+    "Feature.java",
+    "class Feature {}",
+    "feat(service-a): add feature"
+  );
+  const plan = await buildReleasePlan({ repoRoot: repo.repoRoot });
+  const notes = await generateModuleReleaseNotes({
+    repoRoot: repo.repoRoot,
+    entry: planById(plan)["service-a"],
+    config: loadReleaseConfig(repo.repoRoot),
+  });
+  assert.match(notes, /add feature/);
 });
 
 test("dry-run produces transparent plan and changes nothing", async (t) => {

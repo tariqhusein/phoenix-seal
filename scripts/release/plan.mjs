@@ -354,11 +354,17 @@ export function formatReleasePlan(plan) {
 }
 
 function safeRepositoryUrl(repoRoot) {
+  const fallback = "https://github.com/tariqhusein/phoenix-seal.git";
   try {
-    return getRepositoryUrl(repoRoot);
+    const candidate = getRepositoryUrl(repoRoot);
+    const parsed = new URL(candidate);
+    if (["http:", "https:", "ssh:"].includes(parsed.protocol)) {
+      return candidate;
+    }
   } catch {
-    return "https://github.com/tariqhusein/phoenix-seal.git";
+    // Fall through to the canonical repository URL for local/file remotes.
   }
+  return fallback;
 }
 
 export async function generateModuleReleaseNotes({
