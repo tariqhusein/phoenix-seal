@@ -31,7 +31,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
           registry-url: 'https://npm.pkg.github.com'
 
@@ -83,7 +83,6 @@ jobs:
 
       - name: Run semantic-release (release on main)
         if: github.event_name == 'push'
-        id: semantic_release
         env:
           GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
           MAVEN_USERNAME: ${{ secrets.GITHUB_ACTOR }}
@@ -94,10 +93,51 @@ jobs:
           echo "Running semantic-release for release on main"
           npm exec --ignore-scripts -- semantic-release
 
-      - name: Push release commit and tag with PAT
-        if: github.event_name == 'push' && steps.semantic_release.outputs.released == 'true'
+      - name: Create release version PR
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
         run: |
-          git remote set-url origin https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}
-          git push --follow-tags origin HEAD:main
+          RELEASE_FILES=(
+            CHANGELOG.md
+            pom.xml
+            libs/common/pom.xml
+            libs/contracts/pom.xml
+            services/gateway/pom.xml
+            services/key-service/pom.xml
+            services/user-service/pom.xml
+            services/conversation-service/pom.xml
+            services/message-service/pom.xml
+            services/notification-service/pom.xml
+            services/presence-service/pom.xml
+            services/retention-worker/pom.xml
+          )
+
+          if [ -z "$(git status --porcelain -- "${RELEASE_FILES[@]}")" ]; then
+            echo "No release version or changelog changes to commit."
+            exit 0
+          fi
+
+          VERSION=$(git tag --points-at HEAD --sort=-creatordate | sed -n 's/^v//p' | head -n 1)
+          if [ -z "$VERSION" ]; then
+            echo "No release tag found at HEAD; cannot determine version for release PR." >&2
+            exit 1
+          fi
+
+          BRANCH="release/v${VERSION}"
+          git checkout -b "$BRANCH"
+          git add -- "${RELEASE_FILES[@]}"
+          git commit -m "chore(release): v${VERSION}"
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}"
+          git push --force origin "$BRANCH"
+
+          if [ -z "$(gh pr list --repo "${{ github.repository }}" --head "$BRANCH" --json number --jq '.[0].number')" ]; then
+            gh pr create \
+              --repo "${{ github.repository }}" \
+              --base main \
+              --head "$BRANCH" \
+              --title "chore(release): v${VERSION}" \
+              --body "Automated release version bump and changelog update for v${VERSION}."
+          else
+            echo "Release PR for ${BRANCH} already exists."
+          fi
