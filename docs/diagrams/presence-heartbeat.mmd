@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant D as Device
+    participant GW as API Gateway
+    participant PS as Presence Service
+    participant DB as presence-db
+    participant B as Redpanda (user.presence.v1)
+
+    D->>GW: PUT /api/v1/devices/D/heartbeat {ttlSeconds} (default 60, max 300)
+    GW->>PS: forward PUT heartbeat + X-Correlation-ID
+    PS->>DB: upsert device_heartbeat (receivedAt=now, ttlSeconds)
+    DB-->>PS: saved
+    PS->>PS: derive user presence = ONLINE iff any device receivedAt + ttlSeconds > now
+    alt online transition
+        PS->>B: emit user.presence.v1 {userId, newPresence: ONLINE, changedAt}
+    end
+    GW-->>D: 204 No Content
+
+    Note over D,PS: TTL expiry (receivedAt + ttlSeconds <= now) derives OFFLINE, transition emits event again.

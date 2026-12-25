@@ -1,0 +1,40 @@
+flowchart LR
+    %% Container / Service Architecture — PhoenixSeal
+    %% Source: phoenix-seal-gad.md §7 (service catalog + data ownership), actual service ports
+
+    Client["Client device<br/>mobile / desktop / web"] -->|"HTTPS REST / long-poll / WS, Bearer JWT"| GW["API Gateway<br/>:8080<br/>stateless · rate limit · correlation IDs"]
+
+    GW -->|"JWT validate (JWKS)"| KC["Keycloak<br/>:8088<br/>realm phoenixseal"]
+
+    GW -->|"route"| KS["Key Service<br/>:8081<br/>key-db"]
+    GW -->|"route"| US["User Service<br/>:8082<br/>user-db"]
+    GW -->|"route"| CS["Conversation Service<br/>:8085<br/>conversation-db"]
+    GW -->|"route"| MS["Message Service<br/>:8084<br/>message-db"]
+    GW -->|"route"| PS["Presence Service<br/>:8083<br/>presence-db"]
+    GW -->|"route"| RW["Retention Worker<br/>:8087<br/>admin trigger"]
+    GW -->|"route"| MD["Media Service<br/>media-db + object storage"]
+    GW -->|"route"| RT["Realtime Gateway<br/>:8080 WS, Phase 4"]
+
+    KS --> KDB["key-db (Postgres)<br/>identity keys · signed prekeys · one-time prekeys<br/>PUBLIC MATERIAL ONLY"]
+    US --> UDB["user-db (Postgres)<br/>users · devices · contacts · blocks"]
+    CS --> CDB["conversation-db (Postgres)<br/>conversations · memberships · retention policies"]
+    MS --> MDB["message-db (Postgres)<br/>ciphertext envelopes · outbox · receipts · sequences"]
+    PS --> R["Redis<br/>device presence TTL"]
+    RW -.->|"deletes expired"| MDB
+    MD --> OBJ["MinIO / R2<br/>encrypted media blobs"]
+
+    MS -->|"outbox publish"| BUS["Redpanda / Kafka<br/>topic per event type"]
+    CS -->|"events"| BUS
+    US -->|"device events"| BUS
+
+    BUS --> NS["Notification Service"]
+    BUS --> PS
+    BUS --> RW
+
+    RT -->|"subscribe"| BUS
+    RT -->|"push"| Client
+
+    style GW fill:#e3f2fd,stroke:#1565c0,stroke-width:2px
+    style KC fill:#fce4ec,stroke:#c2185b,stroke-width:2px
+    style BUS fill:#fff3e0,stroke:#ef6c00,stroke-width:2px
+    style Client fill:#e1f5e1,stroke:#2e7d32,stroke-width:2px

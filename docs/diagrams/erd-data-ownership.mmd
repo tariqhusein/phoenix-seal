@@ -1,0 +1,183 @@
+erDiagram
+    %% Entity Relationship Diagram — Data ownership (DB per service)
+    %% Source: service DB migrations V1__*.sql; message.db holds messages/receipts; GAD §8 draft is superseded by code
+
+    %% ---------------- user-service / user-db ----------------
+    users ||--o{ devices : "owns"
+    users ||--o{ contacts : "has"
+    users ||--o{ blocks : "blocks"
+    users ||--|| contact_settings : "settings"
+    users }o--|| memberships : "member of"
+
+    users {
+        uuid user_id PK
+        string username "unique"
+        string display_name
+        string about
+        string avatar_url
+        timestamptz created_at
+    }
+    devices {
+        uuid device_id PK
+        uuid user_id FK
+        string device_name
+        string platform
+        string push_token
+        bytea public_key
+        timestamptz last_seen_at
+    }
+    contacts {
+        bigint id PK
+        uuid user_id FK
+        uuid contact_user_id FK
+        string status "PENDING / ACCEPTED / BLOCKED"
+    }
+    contact_settings {
+        uuid user_id PK
+        boolean mutual_approval
+    }
+    blocks {
+        bigint id PK
+        uuid user_id FK
+        uuid blocked_user_id FK
+    }
+
+    %% ---------------- key-service / key-db ----------------
+    device_keys ||--o{ signed_prekeys : "has"
+    device_keys ||--o{ one_time_prekeys : "has"
+    devices }o--|| device_keys : "publishes keys for"
+
+    device_keys {
+        uuid device_id PK
+        uuid user_id
+        int registration_id
+        bytea identity_key "32 bytes"
+        string signature_scheme "xeddsa"
+    }
+    signed_prekeys {
+        uuid device_id FK
+        int key_id PK
+        bytea public_key "32 bytes"
+        bytea signature "64 bytes"
+    }
+    one_time_prekeys {
+        uuid device_id FK
+        int key_id PK
+        bytea public_key "32 bytes"
+        timestamptz used_at
+    }
+
+    %% ---------------- conversation-service / conversation-db ----------------
+    conversation ||--o{ memberships : "has"
+    conversation ||--o{ record_requests : "has"
+
+    conversation {
+        uuid id PK
+        string type "ONE_TO_ONE / GROUP"
+        string name
+        jsonb retention_policy
+        string record_status
+        uuid created_by
+    }
+    memberships {
+        uuid id PK
+        uuid conversation_id FK
+        uuid user_id FK
+        string role "MEMBER / ADMIN"
+    }
+    record_requests {
+        uuid id PK
+        uuid conversation_id FK
+        uuid requester_id FK
+        string status
+    }
+
+    %% ---------------- message-service / message-db ----------------
+    conversation_ref ||--o{ conversation_member_refs : "has"
+    conversation_ref ||--o{ conversation_sequences : "has"
+    conversation_ref ||--o{ messages : "contains"
+    conversation_ref ||--o{ receipts : "receipts for"
+    conversation_ref ||--o{ user_message_status : "derived status for"
+    conversation_ref ||--o{ fanout_checkpoints : "tracks"
+    conversation_ref ||--o{ conversation_retention_policy : "policy for"
+
+    messages ||--|| receipts : "many devices"
+    messages ||--|| user_message_status : "one per user"
+
+    conversation_sequences {
+        uuid conversation_id PK
+        bigint last_seq
+    }
+    messages {
+        uuid message_id PK
+        uuid conversation_id FK
+        bigint seq "unique per conversation"
+        uuid sender_user_id
+        uuid sender_device_id
+        string client_message_id
+        string content_type "CIPHERTEXT"
+        jsonb envelopes "1-100"
+        string request_hash "sha256"
+        timestamptz created_at
+        string retention_type
+        int retention_ttl_days
+        int retention_max_messages
+    }
+    outbox {
+        bigint id PK
+        uuid event_id "unique"
+        string event_type
+        uuid aggregate_id
+        string partition_key
+        jsonb payload
+        timestamptz published_at
+    }
+    receipts {
+        uuid id PK
+        uuid device_id
+        uuid conversation_id FK
+        bigint message_seq
+        string status "PENDING / DELIVERED / READ"
+        string client_message_id
+        timestamptz received_at
+    }
+    user_message_status {
+        uuid user_id PK
+        uuid conversation_id FK
+        bigint message_seq
+        string status "READ > DELIVERED > PENDING"
+    }
+    fanout_checkpoints {
+        uuid conversation_id PK
+        bigint message_seq PK
+        uuid last_processed_device_id
+        boolean completed
+    }
+    conversation_retention_policy {
+        uuid conversation_id PK
+        string retention_type "DEFAULT / TIME_BASED / MESSAGE_COUNT"
+        int retention_ttl_days
+        int retention_max_messages
+        timestamptz policy_from
+    }
+
+    %% ---------------- presence-service / presence-db ----------------
+    device_heartbeat ||--|| user_presence_state : "derives"
+
+    device_heartbeat {
+        uuid device_id PK
+        uuid user_id
+        timestamptz received_at
+        int ttl_seconds
+    }
+    user_presence_state {
+        uuid user_id PK
+        string presence "ONLINE / OFFLINE"
+        timestamptz last_derived_at
+    }
+    presence_outbox {
+        bigint id PK
+        string event_type
+        jsonb payload
+        timestamptz published_at
+    }

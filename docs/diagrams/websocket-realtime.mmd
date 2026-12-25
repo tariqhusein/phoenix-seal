@@ -1,0 +1,24 @@
+sequenceDiagram
+    participant Dev as Device (connected socket)
+    participant GW as API Gateway (Realtime)
+    participant B as Redpanda (events)
+
+    Dev->>GW: GET /ws (WebSocket upgrade, Authorization: Bearer JWT, token needs sub + dev claims, no service role)
+    GW->>GW: validate token via Keycloak JWKS, service tokens rejected (403)
+    alt invalid/expired token
+        GW-->>Dev: 401 problem (TOKEN_EXPIRED / INVALID_TOKEN etc.)
+    else valid
+        GW->>GW: one live socket per device (replace previous: close 4409)
+        Dev->>GW: send "pong" within 30s (keepalive), missed 2x -> close 4408
+        GW->>GW: idle 120s without app frames -> close 4400, token exp -> close 4401
+    end
+
+    Note over GW,Dev: Events filtered to the device's user, participant-only conversations, presence only for self + ACCEPTED contacts. Pushed payloads carry no ciphertext.
+
+    B->>GW: message.created.v1 / message.status.v1 / user.presence.v1 / message.deleted.v1 / conversation.* events
+    GW->>Dev: push EventEnvelope as JSON text frame (client dedupes by seq/eventId)
+
+    %% Reconnect catch-up
+    Dev->>GW: reconnect, refresh token, pull history by seq cursor
+    GW->>GW: GET /api/v1/conversations/{id}/messages?afterSeq=lastSeq&wait=30 (long-poll fallback)
+    GW-->>Dev: catch-up page (same order as push, duplicates deduped by seq/eventId)

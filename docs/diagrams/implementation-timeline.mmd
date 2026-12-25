@@ -1,0 +1,20 @@
+%% Implementation Timeline — PhoenixSeal MVP
+%% Epics in build order, with “done‑when” milestones
+
+gantt
+    title PhoenixSeal MVP Roadmap
+    dateFormat  YYYY-MM-DD
+    axisFormat  %b %d
+
+    section Epics
+    R1 Walking Skeleton      :a1, 2026-01-01, 14d
+    R2 Identity & Conversations :a2, after a1, 14d
+    R3 Delivery, Presence, Retention :a3, after a2, 14d
+    R4 Realtime & Media       :a4, after a3, 14d
+    R5 Hardening              :a5, after a4, 14d
+
+    section Deployment
+    k3s Deploy                :b1, 2026-02-01, 7d
+    CI/CD Pipeline            :b2, after b1, 7d
+
+    %% Optional “done‑when” markers can be added as separate tasks if needed.

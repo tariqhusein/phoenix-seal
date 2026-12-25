@@ -1,0 +1,51 @@
+flowchart LR
+    %% System Context — PhoenixSeal (MVP)
+    %% Actor <-> System boundaries. Source: phoenix-seal-gad.md §6, messaging-backend-architecture.md §3
+
+    subgraph Clients["Client Applications (future)"]
+        A1["Mobile App"]
+        A2["Desktop App"]
+        A3["Web App"]
+    end
+
+    subgraph Boundary["PhoenixSeal Platform"]
+        GW["API Gateway<br/>Spring Cloud Gateway"]
+        subgraph Core["Microservices (REST-first)"]
+            KS["Key Service<br/>public keys only"]
+            US["User Service<br/>profiles · contacts · devices"]
+            CS["Conversation Service"]
+            MS["Message Service<br/>ciphertext + outbox"]
+            NS["Notification Service"]
+            PS["Presence Service"]
+            RW["Retention Worker"]
+            RT["Realtime Gateway<br/>WebSocket, Phase 4"]
+            MD["Media Service<br/>presigned URLs, Phase 4"]
+        end
+        KC["Keycloak<br/>identity provider"]
+    end
+
+    subgraph External["External systems"]
+        PG["PostgreSQL<br/>one DB per service"]
+        REDIS["Redis<br/>presence & cache"]
+        BUS["Redpanda / Kafka<br/>event bus"]
+        OBJ["Object Storage<br/>MinIO / R2, media later"]
+        PUSH["Push Provider<br/>later, opaque payload only"]
+    end
+
+    A1 -->|"HTTPS REST / long-poll / WS"| GW
+    A2 -->|"HTTPS REST / long-poll / WS"| GW
+    A3 -->|"HTTPS REST / long-poll / WS"| GW
+
+    GW -->|"validate JWT (JWKS)"| KC
+    GW --> Core
+    Core --> PG
+    Core --> REDIS
+    Core --> BUS
+    MD --> OBJ
+    RT --> REDIS
+    BUS --> PUSH
+    Core --> OBS["Observability<br/>Prometheus / Grafana / Loki"]
+
+    style Clients fill:#e1f5e1,stroke:#2e7d32,stroke-width:2px
+    style Boundary fill:#e3f2fd,stroke:#1565c0,stroke-width:2px
+    style External fill:#fff3e0,stroke:#ef6c00,stroke-width:2px

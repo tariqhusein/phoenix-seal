@@ -1,0 +1,30 @@
+flowchart TD
+    %% WebSocket Push Routing — which events reach which connected devices
+    %% Source: docs/realtime-websocket-contract.md, story 4.1, EventDispatcher.java
+
+    WS["WebSocket connection<br/>(one per device, JWT sub + dev claims)"]
+
+    subgraph Pushes["Pushes (JSON frames, no ciphertext / no keyMetadata)"]
+        Ev1["message.created.v1"] --> F1{"Device in a conversation the user participates in?"}
+        Ev2["message.status.v1"] --> F2{"Device is a conversation participant?"}
+        Ev3["message.deleted.v1"] --> F2
+        Ev4["user.presence.v1"] --> F4{"Presence user is self OR contact status ACCEPTED?"}
+        Ev5["conversation.created / updated / participant.added / removed / record.*"] --> F5{"Device is in an affected conversation?"}
+    end
+
+    WS --> F1
+    WS --> F2
+    WS --> F4
+    WS --> F5
+
+    F1 -->|"yes (sender: exclude sender's own device)"| Push1["Push to recipient devices + sender's other devices"]
+    F2 -->|"yes (conversation participants)"| Push2["Push to all participant devices"]
+    F4 -->|"self, or other user with ACCEPTED contact status"| Push3["Push presence event"]
+    F5 -->|"yes (participants of affected conversations)"| Push4["Push conversation event"]
+    F1 -->|"no"| No1["No push"]
+    F2 -->|"no"| No2["No push"]
+    F4 -->|"PENDING / BLOCKED / NOT_FOUND"| No3["No push"]
+    F5 -->|"no"| No4["No push"]
+
+    Note1["Keepalive: ping every 30s, pong expected within 30s, 2 missed -> close 4408, idle 120s -> close 4400, token expiry -> close 4401"]
+    Note2["Clients dedupe by seq / eventId, long-poll is the permanent fallback, no server-side replay of missed pushes"]
