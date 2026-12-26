@@ -83,8 +83,8 @@ async function findExistingRelease({ tag, env }) {
   } catch (error) {
     // Transient network or TLS failures must not abort a production release
     // run mid-flight: treat the check as "no existing release" and let the
-    // publisher decide. Releasing a module whose tag already exists is
-    // guarded separately by the local tag-exists check in execute.mjs.
+    // publisher decide. Releasing when the run tag already exists is guarded
+    // separately by the tag-ownership check in execute.mjs.
     console.warn(
       `Could not check whether a GitHub Release already exists for ${tag} (${error.message}); assuming none and proceeding.`
     );
@@ -138,8 +138,7 @@ export function createRealPublisher({ logger = console } = {}) {
       );
     },
 
-    async ensureRelease({ entry, version, notes, repoRoot, env, repositoryUrl }) {
-      const tag = entry.nextTag || `${entry.artifactId}-v${version}`;
+    async ensureRelease({ tag, version, notes, name, repoRoot, env, repositoryUrl }) {
       const existing = await findExistingRelease({ tag, env });
       if (existing) {
         logger.log(`GitHub Release already exists for ${tag}: ${existing.html_url}`);
@@ -155,10 +154,10 @@ export function createRealPublisher({ logger = console } = {}) {
         options: { repositoryUrl },
         branch: { name: "main" },
         nextRelease: {
-          version,
+          version: version || tag,
           gitTag: tag,
           gitHead: "HEAD",
-          name: `${entry.artifactId} v${version}`,
+          name: name || `Release ${tag}`,
           notes,
         },
         logger,

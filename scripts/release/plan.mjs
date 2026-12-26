@@ -10,12 +10,18 @@ import {
 } from "./maven.mjs";
 import {
   getCommitsSince,
+  getHead,
+  getLatestReleaseTag,
+  getMainBranchTipRef,
   getRepositoryUrl,
   getTagCommit,
+  isAncestor,
   isReleaseCommit,
   listMergedTags,
+  mergeBase,
   readFileAtRevision,
 } from "./git.mjs";
+import { getOwnProjectVersion } from "./xml.mjs";
 import {
   bumpVersion,
   compareVersions,
@@ -71,8 +77,35 @@ export function loadReleaseConfig(repoRoot) {
   return { raw, analyzerConfig, notesConfig, githubConfig };
 }
 
-export function resolveModuleBaseline(repoRoot, module, allTags = null) {
-  const tags = allTags || listMergedTags(repoRoot);
+export function formatReleaseTag(commitSha, date = new Date()) {
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  const shortSha = String(commitSha).trim().slice(0, 7);
+  return `release-${year}-${month}-${day}-${shortSha}`;
+}
+
+export function resolveModuleBaseline(
+  repoRoot,
+  module,
+  allTags = null,
+  releaseTag = undefined,
+  legacyTags = null
+) {
+  const latestReleaseTag =
+    releaseTag === undefined ? getLatestReleaseTag(repoRoot) : releaseTag;
+  if (latestReleaseTag) {
+    return {
+      kind: "release",
+      tag: latestReleaseTag,
+      version: null,
+      commit: getTagCommit(repoRoot, latestReleaseTag),
+    };
+  }
+
+  const tags =
+    allTags ||
+    listMergedTags(repoRoot, "*", getMainBranchTipRef(repoRoot));
   const moduleRegex = new RegExp(
     `^${escapeRegExp(module.id)}-v(\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?)$`
   );
@@ -97,15 +130,20 @@ export function resolveModuleBaseline(repoRoot, module, allTags = null) {
   // Migration fallback: before a module has its own namespaced tag, the last
   // repository-wide release tag (vX.Y.Z) is used as the historical baseline.
   const legacyRegex = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
-  const legacyTags = tags
+  const legacyTagSource = legacyTags || listMergedTags(repoRoot);
+  const legacyTagsList = legacyTagSource
     .map((tag) => {
       const match = legacyRegex.exec(tag);
       return match && isValidVersion(match[1]) ? { tag, version: match[1] } : null;
     })
     .filter(Boolean);
-  if (legacyTags.length > 0) {
-    const latestVersion = pickHighestVersion(legacyTags.map((entry) => entry.version));
-    const latest = legacyTags.find((entry) => entry.version === latestVersion);
+  if (legacyTagsList.length > 0) {
+    const latestVersion = pickHighestVersion(
+      legacyTagsList.map((entry) => entry.version)
+    );
+    const latest = legacyTagsList.find(
+      (entry) => entry.version === latestVersion
+    );
     return {
       kind: "legacy",
       tag: latest.tag,
@@ -214,22 +252,75 @@ export async function buildReleasePlan({ repoRoot, config } = {}) {
   if (!repoRoot) throw new Error("repoRoot is required");
   const releaseConfig = config || loadReleaseConfig(repoRoot);
   const discovery = discoverModules(repoRoot);
-  const allMergedTags = listMergedTags(repoRoot);
+  const mainBranchTags = listMergedTags(
+    repoRoot,
+    "*",
+    getMainBranchTipRef(repoRoot)
+  );
+  const legacyMergedTags = listMergedTags(repoRoot);
+  const releaseTag = getLatestReleaseTag(repoRoot);
+  const headSha = getHead(repoRoot);
+  const releaseTagPreview = formatReleaseTag(headSha);
   const gitCache = { ranges: new Map(), commits: new Map() };
   const fileCache = new Map();
   const headPomCache = new Map();
+  const ancestryCache = new Map();
+  const mergeBaseCache = new Map();
   const planModules = [];
 
+  const isAncestorOfHead = (commit) => {
+    if (!ancestryCache.has(commit)) {
+      ancestryCache.set(commit, isAncestor(repoRoot, commit, headSha));
+    }
+    return ancestryCache.get(commit);
+  };
+  const mergeBaseWithHead = (commit) => {
+    if (!mergeBaseCache.has(commit)) {
+      mergeBaseCache.set(commit, mergeBase(repoRoot, headSha, commit));
+    }
+    return mergeBaseCache.get(commit);
+  };
+
   for (const module of discovery.modules) {
-    const baseline = resolveModuleBaseline(repoRoot, module, allMergedTags);
-    if (
-      baseline &&
-      baseline.kind === "module" &&
-      compareVersions(module.pom.version, baseline.version) !== 0
-    ) {
-      throw new Error(
-        `Module ${module.id} POM version ${module.pom.version} does not match latest release tag ${baseline.tag}`
-      );
+    const baseline = resolveModuleBaseline(
+      repoRoot,
+      module,
+      mainBranchTags,
+      releaseTag,
+      legacyMergedTags
+    );
+    let baselineIsAncestor = true;
+    if (baseline) {
+      baselineIsAncestor = isAncestorOfHead(baseline.commit);
+      if (baseline.kind === "module" || baseline.kind === "release") {
+        const comparisonRevision =
+          baseline.kind === "release" && !baselineIsAncestor
+            ? mergeBaseWithHead(baseline.commit)
+            : baseline.commit;
+        const baselinePomXml = comparisonRevision
+          ? readFileAtRevision(
+              repoRoot,
+              comparisonRevision,
+              module.pomPath,
+              fileCache
+            )
+          : null;
+        const baselineVersion = baselinePomXml
+          ? getOwnProjectVersion(baselinePomXml, module.pomPath)
+          : baseline.kind === "module"
+            ? baseline.version
+            : null;
+        if (
+          baselineVersion !== null &&
+          compareVersions(module.pom.version, baselineVersion) !== 0
+        ) {
+          throw new Error(
+            baseline.kind === "module"
+              ? `Module ${module.id} POM version ${module.pom.version} does not match latest release tag ${baseline.tag}`
+              : `Module ${module.id} POM version ${module.pom.version} does not match release baseline tag ${baseline.tag} (expected ${baselineVersion})`
+          );
+        }
+      }
     }
 
     const allCommits = getCommitsSince(
@@ -257,14 +348,16 @@ export async function buildReleasePlan({ repoRoot, config } = {}) {
       });
     }
 
-    const dependencyChanges = detectExplicitDependencyUpdates({
-      repoRoot,
-      baseline,
-      module,
-      discovery,
-      fileCache,
-      headPomCache,
-    });
+    const dependencyChanges = baselineIsAncestor
+      ? detectExplicitDependencyUpdates({
+          repoRoot,
+          baseline,
+          module,
+          discovery,
+          fileCache,
+          headPomCache,
+        })
+      : [];
     const releaseType = highestReleaseType(
       semanticReleaseType,
       dependencyChanges.length > 0 ? "patch" : null
@@ -295,9 +388,6 @@ export async function buildReleasePlan({ repoRoot, config } = {}) {
     const nextVersion = releaseType
       ? bumpVersion(module.pom.version, releaseType)
       : null;
-    const nextTag = nextVersion
-      ? `${module.artifactId}-v${nextVersion}`
-      : null;
 
     planModules.push({
       ...module,
@@ -313,7 +403,6 @@ export async function buildReleasePlan({ repoRoot, config } = {}) {
       releaseType,
       currentVersion: module.pom.version,
       nextVersion,
-      nextTag,
       reason,
       action: releaseType ? "RELEASE" : "SKIP",
     });
@@ -322,6 +411,7 @@ export async function buildReleasePlan({ repoRoot, config } = {}) {
   return {
     repoRoot,
     config: releaseConfig,
+    releaseTag: releaseTagPreview,
     root: {
       ...discovery.root,
       action: "NOT RELEASED",
@@ -337,6 +427,10 @@ export async function buildReleasePlan({ repoRoot, config } = {}) {
 
 export function formatReleasePlan(plan) {
   const lines = ["Independent release analysis", ""];
+  lines.push(
+    `Release tag preview: ${plan.releaseTag} (derived from current HEAD; the final tag is computed after release commits exist)`
+  );
+  lines.push("");
   for (const entry of plan.modules) {
     lines.push(entry.id);
     lines.push(`  Current version: ${entry.currentVersion}`);
@@ -372,6 +466,7 @@ export async function generateModuleReleaseNotes({
   entry,
   config,
   gitHead,
+  releaseTag,
 }) {
   const releaseConfig = config || loadReleaseConfig(repoRoot);
   const repositoryUrl = safeRepositoryUrl(repoRoot);
@@ -386,7 +481,7 @@ export async function generateModuleReleaseNotes({
     lastRelease,
     nextRelease: {
       version: entry.nextVersion,
-      gitTag: entry.nextTag,
+      gitTag: releaseTag,
       gitHead: gitHead || "HEAD",
       name: `${entry.artifactId} v${entry.nextVersion}`,
     },

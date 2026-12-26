@@ -7,13 +7,19 @@ import test from "node:test";
 import {
   buildReleasePlan,
   formatReleasePlan,
+  formatReleaseTag,
   generateModuleReleaseNotes,
   loadReleaseConfig,
 } from "../plan.mjs";
 import { executeReleasePlan } from "../execute.mjs";
 import { discoverModules } from "../maven.mjs";
-import { listMergedTags, runGit, tagExists } from "../git.mjs";
-import { parsePom, setProjectVersion, getOwnProjectVersion } from "../xml.mjs";
+import { commitFile, listMergedTags, runGit, tagExists } from "../git.mjs";
+import {
+  parsePom,
+  setProjectVersion,
+  getOwnProjectVersion,
+  updateDependencyVersions,
+} from "../xml.mjs";
 import {
   commitAll,
   createFakePublisher,
@@ -297,7 +303,7 @@ test("10e. switching from central property to module-local dependency version is
   assert.equal(serviceA.dependencyChanges[0].version, "1.1.0");
 });
 
-test("11. multiple module releases preserve independent versions and tags", async (t) => {
+test("11. multiple module releases share one run tag and combined release", async (t) => {
   const repo = createTestRepo(t, {
     modules: {
       contracts: { version: "1.0.0" },
@@ -323,6 +329,9 @@ test("11. multiple module releases preserve independent versions and tags", asyn
       ["service-a", "1.4.1"],
     ]
   );
+  assert.equal(entries.common.nextTag, undefined);
+  assert.equal(entries["service-a"].nextTag, undefined);
+  assert.match(plan.releaseTag, /^release-\d{4}-\d{2}-\d{2}-[0-9a-f]{7}$/);
 
   const publisher = createFakePublisher();
   const result = await executeReleasePlan({
@@ -331,13 +340,16 @@ test("11. multiple module releases preserve independent versions and tags", asyn
     publisher,
     env: { GITHUB_REPOSITORY: "tariqhusein/phoenix-seal" },
   });
+  const finalHead = runGit(repo.repoRoot, ["rev-parse", "HEAD"]).stdout;
+  const runTag = formatReleaseTag(finalHead);
   assert.deepEqual(
     result.released.map((entry) => [entry.id, entry.version, entry.tag]),
     [
-      ["common", "3.3.0", "common-v3.3.0"],
-      ["service-a", "1.4.1", "service-a-v1.4.1"],
+      ["common", "3.3.0", runTag],
+      ["service-a", "1.4.1", runTag],
     ]
   );
+  assert.equal(result.tag, runTag);
   assert.equal(getOwnProjectVersion(fs.readFileSync(path.join(repo.repoRoot, "libs/common/pom.xml"), "utf8")), "3.3.0");
   assert.equal(getOwnProjectVersion(fs.readFileSync(path.join(repo.repoRoot, "services/service-a/pom.xml"), "utf8")), "1.4.1");
   assert.equal(getOwnProjectVersion(fs.readFileSync(path.join(repo.repoRoot, "services/service-b/pom.xml"), "utf8")), "2.1.0");
@@ -345,12 +357,15 @@ test("11. multiple module releases preserve independent versions and tags", asyn
   assert.equal(getOwnProjectVersion(fs.readFileSync(path.join(repo.repoRoot, "pom.xml"), "utf8")), "1.0.0");
   const tags = listMergedTags(repo.repoRoot);
   assert.ok(tags.includes("v1.0.0"), "existing legacy tag must be preserved");
-  assert.ok(tags.includes("common-v3.3.0"));
-  assert.ok(tags.includes("service-a-v1.4.1"));
+  assert.deepEqual(tags.filter((tag) => tag.startsWith("release-")), [runTag]);
+  assert.ok(!tags.includes("common-v3.3.0"));
+  assert.ok(!tags.includes("service-a-v1.4.1"));
   assert.ok(!tags.some((tag) => tag.startsWith("service-b-")));
+  assert.equal(runGit(repo.repoRoot, ["rev-list", "-n", "1", runTag]).stdout, finalHead);
   const remoteTags = runGit(repo.repoRoot, ["ls-remote", "--tags", "origin"]).stdout;
-  assert.match(remoteTags, /common-v3\.3\.0/);
-  assert.match(remoteTags, /service-a-v1\.4\.1/);
+  assert.match(remoteTags, new RegExp(`refs/tags/${runTag}`));
+  assert.doesNotMatch(remoteTags, /common-v3\.3\.0/);
+  assert.doesNotMatch(remoteTags, /service-a-v1\.4\.1/);
   const log = runGit(repo.repoRoot, ["log", "--format=%s", "-3"]).stdout.split(/\r?\n/);
   assert.equal(log[0], "chore(release): service-a 1.4.1 [skip ci]");
   assert.equal(log[1], "chore(release): common 3.3.0 [skip ci]");
@@ -358,10 +373,13 @@ test("11. multiple module releases preserve independent versions and tags", asyn
   assertNoBackupPoms(repo.repoRoot);
   assert.equal(publisher.calls.filter((call) => call.type === "parent").length, 1);
   assert.deepEqual(publisher.deployOrder, ["common", "service-a"]);
-  assert.equal(
-    publisher.calls.filter((call) => call.type === "release").map((call) => call.id).join(","),
-    "common,service-a"
-  );
+  const releaseCalls = publisher.calls.filter((call) => call.type === "release");
+  assert.equal(releaseCalls.length, 1);
+  assert.equal(releaseCalls[0].tag, runTag);
+  assert.match(releaseCalls[0].notes, /## common v3\.3\.0/);
+  assert.match(releaseCalls[0].notes, /## service-a v1\.4\.1/);
+  assert.match(releaseCalls[0].notes, /add feature/);
+  assert.match(releaseCalls[0].notes, /fix bug/);
 });
 
 test("12. internal dependencies are published before consumers in same cycle", async (t) => {
@@ -436,7 +454,7 @@ test("14. failed publishing does not silently mark module released", async (t) =
     /Publishing failed for service-a 1\.1\.0/
   );
   assert.equal(getOwnProjectVersion(fs.readFileSync(path.join(repo.repoRoot, "services/service-a/pom.xml"), "utf8")), "1.0.0");
-  assert.equal(tagExists(repo.repoRoot, "service-a-v1.1.0"), false);
+  assert.deepEqual(listMergedTags(repo.repoRoot).filter((tag) => tag.startsWith("release-")), []);
   assert.equal(
     runGit(repo.repoRoot, ["log", "-1", "--format=%s"]).stdout,
     "feat(service-a): change"
@@ -444,7 +462,7 @@ test("14. failed publishing does not silently mark module released", async (t) =
   assert.equal(runGit(repo.repoRoot, ["status", "--porcelain"]).stdout, "");
   assert.equal(publisher.calls.filter((call) => call.type === "release").length, 0);
   const remoteTags = runGit(repo.repoRoot, ["ls-remote", "--tags", "origin"]).stdout;
-  assert.doesNotMatch(remoteTags, /service-a-v1\.1\.0/);
+  assert.doesNotMatch(remoteTags, /refs\/tags\/release-/);
 });
 
 test("15. repeated workflow run does not create duplicate releases", async (t) => {
@@ -460,6 +478,11 @@ test("15. repeated workflow run does not create duplicate releases", async (t) =
   });
   assert.equal(first.released.length, 1);
   const headAfterFirst = runGit(repo.repoRoot, ["rev-parse", "HEAD"]).stdout;
+  assert.equal(first.tag, formatReleaseTag(headAfterFirst));
+  const releaseTagsAfterFirst = listMergedTags(repo.repoRoot).filter((tag) =>
+    tag.startsWith("release-")
+  );
+  assert.deepEqual(releaseTagsAfterFirst, [first.tag]);
   const secondPlan = await buildReleasePlan({ repoRoot: repo.repoRoot });
   assert.equal(secondPlan.releases.length, 0);
   const second = await executeReleasePlan({
@@ -470,7 +493,10 @@ test("15. repeated workflow run does not create duplicate releases", async (t) =
   });
   assert.equal(second.released.length, 0);
   assert.equal(runGit(repo.repoRoot, ["rev-parse", "HEAD"]).stdout, headAfterFirst);
-  assert.equal(listMergedTags(repo.repoRoot).filter((tag) => tag === "service-a-v1.0.1").length, 1);
+  assert.deepEqual(
+    listMergedTags(repo.repoRoot).filter((tag) => tag.startsWith("release-")),
+    [first.tag]
+  );
   assert.equal(publisher.calls.filter((call) => call.type === "release").length, 1);
 });
 
@@ -500,7 +526,14 @@ test("16. concurrent/diverged remote is not overwritten; failed push rolls back 
     /Failed to push release commit\/tag/
   );
   assert.equal(runGit(repo.remoteRoot, ["rev-parse", "refs/heads/main"]).stdout, remoteMainBefore);
-  assert.equal(tagExists(repo.repoRoot, "service-a-v1.0.1"), false);
+  assert.deepEqual(
+    listMergedTags(repo.repoRoot).filter((tag) => tag.startsWith("release-")),
+    []
+  );
+  assert.doesNotMatch(
+    runGit(repo.repoRoot, ["ls-remote", "--tags", "origin"]).stdout,
+    /refs\/tags\/release-/
+  );
   assert.equal(getOwnProjectVersion(fs.readFileSync(path.join(repo.repoRoot, "services/service-a/pom.xml"), "utf8")), "1.0.0");
   assert.equal(runGit(repo.repoRoot, ["status", "--porcelain"]).stdout, "");
   assert.equal(publisher.calls.filter((call) => call.type === "release").length, 0);
@@ -510,28 +543,435 @@ test("16. concurrent/diverged remote is not overwritten; failed push rolls back 
   assert.doesNotMatch(workflow, /git push --force/);
 });
 
-test("15b. subsequent release resolves its own namespaced tag baseline and increments it", async (t) => {
+test("15b. subsequent release resolves the latest release tag baseline and increments it", async (t) => {
   const repo = createTestRepo(t);
   writeSourceChange(repo.repoRoot, "services/service-a", "Feature.java", "class Feature {}", "feat(service-a): add feature");
   const firstPlan = await buildReleasePlan({ repoRoot: repo.repoRoot });
-  await executeReleasePlan({
+  const first = await executeReleasePlan({
     repoRoot: repo.repoRoot,
     plan: firstPlan,
     publisher: createFakePublisher(),
     env: { GITHUB_REPOSITORY: "tariqhusein/phoenix-seal" },
   });
-  assert.equal(tagExists(repo.repoRoot, "service-a-v1.1.0"), true);
+  assert.equal(tagExists(repo.repoRoot, first.tag), true);
+  assert.equal(first.tag.startsWith("release-"), true);
 
   writeSourceChange(repo.repoRoot, "services/service-a", "Fix.java", "class Fix {}", "fix(service-a): repair");
   const secondPlan = await buildReleasePlan({ repoRoot: repo.repoRoot });
   const serviceA = planById(secondPlan)["service-a"];
-  assert.equal(serviceA.baseline.kind, "module");
-  assert.equal(serviceA.baseline.tag, "service-a-v1.1.0");
+  assert.equal(serviceA.baseline.kind, "release");
+  assert.equal(serviceA.baseline.tag, first.tag);
   assert.equal(serviceA.currentVersion, "1.1.0");
   assert.equal(serviceA.nextVersion, "1.1.1");
-  assert.equal(serviceA.nextTag, "service-a-v1.1.1");
+  assert.equal(serviceA.nextTag, undefined);
   assert.equal(planById(secondPlan).common.action, "SKIP");
   assert.equal(secondPlan.root.action, "NOT RELEASED");
+
+  const second = await executeReleasePlan({
+    repoRoot: repo.repoRoot,
+    plan: secondPlan,
+    publisher: createFakePublisher(),
+    env: { GITHUB_REPOSITORY: "tariqhusein/phoenix-seal" },
+  });
+  assert.equal(second.released.length, 1);
+  assert.notEqual(second.tag, first.tag);
+  assert.deepEqual(
+    listMergedTags(repo.repoRoot)
+      .filter((tag) => tag.startsWith("release-"))
+      .sort(),
+    [first.tag, second.tag].sort()
+  );
+  const remoteTags = runGit(repo.repoRoot, ["ls-remote", "--tags", "origin"]).stdout;
+  assert.match(remoteTags, new RegExp(`refs/tags/${first.tag}`));
+  assert.match(remoteTags, new RegExp(`refs/tags/${second.tag}`));
+});
+
+test("15c. publish failure on a later module rolls back the whole batch", async (t) => {
+  const repo = createTestRepo(t);
+  writeSourceChange(
+    repo.repoRoot,
+    "libs/common",
+    "Common.java",
+    "class Common {}",
+    "feat(common): add feature"
+  );
+  updateDependencyVersion(repo.repoRoot, repo.modules["service-a"], "common", "1.1.0");
+  commitAll(repo.repoRoot, "chore(service-a): adopt common 1.1.0");
+  const startingHead = runGit(repo.repoRoot, ["rev-parse", "HEAD"]).stdout;
+  const plan = await buildReleasePlan({ repoRoot: repo.repoRoot });
+  assert.deepEqual(
+    plan.releases.map((entry) => [entry.id, entry.nextVersion]),
+    [
+      ["common", "1.1.0"],
+      ["service-a", "1.0.1"],
+    ]
+  );
+
+  const publisher = createFakePublisher({ failOn: "service-a" });
+  await assert.rejects(
+    executeReleasePlan({
+      repoRoot: repo.repoRoot,
+      plan,
+      publisher,
+      env: { GITHUB_REPOSITORY: "tariqhusein/phoenix-seal" },
+    }),
+    /Publishing failed for service-a 1\.0\.1/
+  );
+  assert.deepEqual(publisher.deployOrder, ["common", "service-a"]);
+  assert.equal(
+    runGit(repo.repoRoot, ["rev-parse", "HEAD"]).stdout,
+    startingHead
+  );
+  assert.equal(
+    runGit(repo.repoRoot, ["log", "-1", "--format=%s"]).stdout,
+    "chore(service-a): adopt common 1.1.0"
+  );
+  assert.equal(
+    getOwnProjectVersion(fs.readFileSync(path.join(repo.repoRoot, "libs/common/pom.xml"), "utf8")),
+    "1.0.0"
+  );
+  const serviceAPom = fs.readFileSync(path.join(repo.repoRoot, "services/service-a/pom.xml"), "utf8");
+  assert.equal(getOwnProjectVersion(serviceAPom), "1.0.0");
+  assert.match(serviceAPom, /<artifactId>common<\/artifactId>\s*<version>1\.1\.0<\/version>/);
+  assert.deepEqual(
+    listMergedTags(repo.repoRoot).filter((tag) => tag.startsWith("release-")),
+    []
+  );
+  assert.doesNotMatch(
+    runGit(repo.repoRoot, ["ls-remote", "--tags", "origin"]).stdout,
+    /refs\/tags\/release-/
+  );
+  assert.equal(publisher.calls.filter((call) => call.type === "release").length, 0);
+  assert.equal(runGit(repo.repoRoot, ["status", "--porcelain"]).stdout, "");
+});
+
+test("15d. stale checkout resolves the release baseline from origin/main (single module)", async (t) => {
+  const repo = createTestRepo(t);
+  const staleHead = writeSourceChange(
+    repo.repoRoot,
+    "services/service-a",
+    "Fix.java",
+    "class Fix {}",
+    "fix(service-a): repair"
+  );
+  const firstPlan = await buildReleasePlan({ repoRoot: repo.repoRoot });
+  const first = await executeReleasePlan({
+    repoRoot: repo.repoRoot,
+    plan: firstPlan,
+    publisher: createFakePublisher(),
+    env: { GITHUB_REPOSITORY: "tariqhusein/phoenix-seal" },
+  });
+  assert.equal(first.released.length, 1);
+
+  // Simulate a workflow re-run for the older push SHA: HEAD and local main
+  // move back to the triggering commit, while origin/main still carries the
+  // release tag at the later release commit.
+  runGit(repo.repoRoot, ["reset", "--hard", staleHead]);
+  assert.equal(runGit(repo.repoRoot, ["rev-parse", "HEAD"]).stdout, staleHead);
+  assert.equal(
+    runGit(repo.repoRoot, ["rev-parse", "refs/remotes/origin/main"]).stdout,
+    runGit(repo.repoRoot, ["rev-list", "-n", "1", first.tag]).stdout
+  );
+
+  const stalePlan = await buildReleasePlan({ repoRoot: repo.repoRoot });
+  assert.equal(stalePlan.releases.length, 0);
+  assert.ok(stalePlan.modules.every((entry) => entry.action === "SKIP"));
+  const serviceA = planById(stalePlan)["service-a"];
+  assert.equal(serviceA.baseline.kind, "release");
+  assert.equal(serviceA.baseline.tag, first.tag);
+  assert.equal(serviceA.currentVersion, "1.0.0");
+});
+
+test("15e. stale checkout resolves the release baseline from origin/main (multi module with dependency update)", async (t) => {
+  const repo = createTestRepo(t);
+  const staleHead = writeSourceChange(
+    repo.repoRoot,
+    "libs/common",
+    "Common.java",
+    "class Common {}",
+    "feat(common): add feature"
+  );
+  updateDependencyVersion(repo.repoRoot, repo.modules["service-a"], "common", "1.1.0");
+  commitAll(repo.repoRoot, "chore(service-a): adopt common 1.1.0");
+  const firstPlan = await buildReleasePlan({ repoRoot: repo.repoRoot });
+  assert.deepEqual(
+    firstPlan.releases.map((entry) => entry.id),
+    ["common", "service-a"]
+  );
+  const first = await executeReleasePlan({
+    repoRoot: repo.repoRoot,
+    plan: firstPlan,
+    publisher: createFakePublisher(),
+    env: { GITHUB_REPOSITORY: "tariqhusein/phoenix-seal" },
+  });
+  assert.equal(first.released.length, 2);
+
+  // Stale HEAD at the original feature commit: its POM still references the
+  // old common version, and the release tag on origin/main is ahead of it.
+  runGit(repo.repoRoot, ["reset", "--hard", staleHead]);
+  const stalePlan = await buildReleasePlan({ repoRoot: repo.repoRoot });
+  assert.equal(stalePlan.releases.length, 0);
+  assert.ok(stalePlan.modules.every((entry) => entry.action === "SKIP"));
+  assert.equal(planById(stalePlan)["service-a"].dependencyChanges.length, 0);
+  assert.equal(planById(stalePlan)["common"].baseline.tag, first.tag);
+});
+
+test("15f. POM version drift against an ancestor release baseline throws", async (t) => {
+  const repo = createTestRepo(t);
+  writeSourceChange(
+    repo.repoRoot,
+    "services/service-a",
+    "Fix.java",
+    "class Fix {}",
+    "fix(service-a): repair"
+  );
+  const firstPlan = await buildReleasePlan({ repoRoot: repo.repoRoot });
+  const first = await executeReleasePlan({
+    repoRoot: repo.repoRoot,
+    plan: firstPlan,
+    publisher: createFakePublisher(),
+    env: { GITHUB_REPOSITORY: "tariqhusein/phoenix-seal" },
+  });
+  updateModulePom(repo.repoRoot, repo.modules["service-a"], (xml) =>
+    setProjectVersion(xml, "9.9.9", "services/service-a/pom.xml")
+  );
+  commitAll(repo.repoRoot, "chore(service-a): drift module version");
+  await assert.rejects(
+    buildReleasePlan({ repoRoot: repo.repoRoot }),
+    new RegExp(
+      `Module service-a POM version 9\\.9\\.9 does not match release baseline tag ${first.tag}`
+    )
+  );
+});
+
+test("15g. POM version drift on a diverged branch against release baseline throws", async (t) => {
+  const repo = createTestRepo(t);
+  const baseHead = writeSourceChange(
+    repo.repoRoot,
+    "services/service-a",
+    "Fix.java",
+    "class Fix {}",
+    "fix(service-a): repair"
+  );
+  const firstPlan = await buildReleasePlan({ repoRoot: repo.repoRoot });
+  const first = await executeReleasePlan({
+    repoRoot: repo.repoRoot,
+    plan: firstPlan,
+    publisher: createFakePublisher(),
+    env: { GITHUB_REPOSITORY: "tariqhusein/phoenix-seal" },
+  });
+
+  runGit(repo.repoRoot, ["reset", "--hard", baseHead]);
+  updateModulePom(repo.repoRoot, repo.modules["service-a"], (xml) =>
+    setProjectVersion(xml, "9.9.9", "services/service-a/pom.xml")
+  );
+  commitAll(repo.repoRoot, "chore(service-a): drift module version on branch");
+  await assert.rejects(
+    buildReleasePlan({ repoRoot: repo.repoRoot }),
+    new RegExp(
+      `Module service-a POM version 9\\.9\\.9 does not match release baseline tag ${first.tag}`
+    )
+  );
+});
+
+test("15h. POM version drift against a module tag baseline throws", async (t) => {
+  const repo = createTestRepo(t);
+  runGit(repo.repoRoot, ["tag", "service-a-v1.0.0"]);
+  updateModulePom(repo.repoRoot, repo.modules["service-a"], (xml) =>
+    setProjectVersion(xml, "2.0.0", "services/service-a/pom.xml")
+  );
+  commitAll(repo.repoRoot, "chore(service-a): drift module version");
+  await assert.rejects(
+    buildReleasePlan({ repoRoot: repo.repoRoot }),
+    /Module service-a POM version 2\.0\.0 does not match latest release tag service-a-v1\.0\.0/
+  );
+});
+
+test("15i. pre-existing release tag is preserved when the tag-ownership guard rolls back", async (t) => {
+  const repo = createTestRepo(t);
+  writeSourceChange(
+    repo.repoRoot,
+    "services/service-a",
+    "Change.java",
+    "class Change {}",
+    "fix(service-a): repair"
+  );
+  const plan = await buildReleasePlan({ repoRoot: repo.repoRoot });
+  const startingHead = runGit(repo.repoRoot, ["rev-parse", "HEAD"]).stdout;
+  const fixedNow = new Date("2026-12-26T12:00:00Z");
+
+  const savedAuthorDate = process.env.GIT_AUTHOR_DATE;
+  const savedCommitterDate = process.env.GIT_COMMITTER_DATE;
+  process.env.GIT_AUTHOR_DATE = "2026-01-01T00:00:00Z";
+  process.env.GIT_COMMITTER_DATE = "2026-01-01T00:00:00Z";
+  t.after(() => {
+    if (savedAuthorDate === undefined) delete process.env.GIT_AUTHOR_DATE;
+    else process.env.GIT_AUTHOR_DATE = savedAuthorDate;
+    if (savedCommitterDate === undefined) delete process.env.GIT_COMMITTER_DATE;
+    else process.env.GIT_COMMITTER_DATE = savedCommitterDate;
+  });
+
+  const depVersionUpdates = new Map(
+    plan.modules.map((entry) => [
+      entry.id,
+      entry.nextVersion || entry.currentVersion,
+    ])
+  );
+  const entry = plan.releases.find((item) => item.id === "service-a");
+  const pomPath = path.join(repo.repoRoot, "services/service-a/pom.xml");
+  const originalXml = fs.readFileSync(pomPath, "utf8");
+  const nextXml = updateDependencyVersions(
+    setProjectVersion(originalXml, entry.nextVersion, entry.pomPath),
+    depVersionUpdates
+  );
+  fs.writeFileSync(pomPath, nextXml, "utf8");
+  const predictedFinalHead = commitFile(
+    repo.repoRoot,
+    entry.pomPath,
+    `chore(release): ${entry.artifactId} ${entry.nextVersion} [skip ci]`
+  );
+  const preexistingTag = formatReleaseTag(predictedFinalHead, fixedNow);
+  runGit(repo.repoRoot, ["tag", "-a", preexistingTag, "-m", "preexisting release tag"]);
+  runGit(repo.repoRoot, ["reset", "--hard", startingHead]);
+  assert.equal(tagExists(repo.repoRoot, preexistingTag), true);
+
+  const publisher = createFakePublisher();
+  await assert.rejects(
+    executeReleasePlan({
+      repoRoot: repo.repoRoot,
+      plan,
+      publisher,
+      env: { GITHUB_REPOSITORY: "tariqhusein/phoenix-seal" },
+      now: fixedNow,
+    }),
+    /already exists/
+  );
+  assert.equal(getOwnProjectVersion(fs.readFileSync(pomPath, "utf8")), "1.0.0");
+  assert.equal(runGit(repo.repoRoot, ["rev-parse", "HEAD"]).stdout, startingHead);
+  assert.equal(tagExists(repo.repoRoot, preexistingTag), true);
+  assert.equal(
+    runGit(repo.repoRoot, ["rev-list", "-n", "1", preexistingTag]).stdout,
+    predictedFinalHead
+  );
+  assert.doesNotMatch(
+    runGit(repo.repoRoot, ["ls-remote", "--tags", "origin"]).stdout,
+    new RegExp(`refs/tags/${preexistingTag}`)
+  );
+  assert.equal(publisher.calls.filter((call) => call.type === "release").length, 0);
+  assert.equal(runGit(repo.repoRoot, ["status", "--porcelain"]).stdout, "");
+});
+
+test("15j. post-push release creation failure keeps local state aligned with the pushed release", async (t) => {
+  const repo = createTestRepo(t);
+  const startingHead = writeSourceChange(
+    repo.repoRoot,
+    "services/service-a",
+    "Change.java",
+    "class Change {}",
+    "fix(service-a): repair"
+  );
+  const plan = await buildReleasePlan({ repoRoot: repo.repoRoot });
+  const publisher = createFakePublisher({ failOn: "release" });
+  await assert.rejects(
+    executeReleasePlan({
+      repoRoot: repo.repoRoot,
+      plan,
+      publisher,
+      env: { GITHUB_REPOSITORY: "tariqhusein/phoenix-seal" },
+    }),
+    /simulated GitHub Release failure/
+  );
+  const finalHead = runGit(repo.repoRoot, ["rev-parse", "HEAD"]).stdout;
+  assert.notEqual(finalHead, startingHead);
+  const runTag = formatReleaseTag(finalHead);
+  assert.equal(tagExists(repo.repoRoot, runTag), true);
+  assert.equal(
+    getOwnProjectVersion(fs.readFileSync(path.join(repo.repoRoot, "services/service-a/pom.xml"), "utf8")),
+    "1.0.1"
+  );
+  assert.equal(
+    runGit(repo.remoteRoot, ["rev-parse", "refs/heads/main"]).stdout,
+    finalHead
+  );
+  assert.match(
+    runGit(repo.repoRoot, ["ls-remote", "--tags", "origin"]).stdout,
+    new RegExp(`refs/tags/${runTag}`)
+  );
+  assert.equal(runGit(repo.repoRoot, ["status", "--porcelain"]).stdout, "");
+  assert.equal(publisher.calls.filter((call) => call.type === "release").length, 1);
+});
+
+test("15k. stale checkout resolves module-tag fallback baselines from origin/main", async (t) => {
+  const repo = createTestRepo(t);
+  const staleHead = writeSourceChange(
+    repo.repoRoot,
+    "services/service-a",
+    "Feature.java",
+    "class Feature {}",
+    "feat(service-a): add feature"
+  );
+  fs.appendFileSync(
+    path.join(repo.repoRoot, "README.md"),
+    "\nModule released on main.\n",
+    "utf8"
+  );
+  commitAll(repo.repoRoot, "docs: record module release");
+  runGit(repo.repoRoot, [
+    "tag",
+    "-a",
+    "service-a-v1.0.0",
+    "-m",
+    "Release service-a 1.0.0",
+  ]);
+  runGit(repo.repoRoot, ["push", "origin", "main"]);
+  runGit(repo.repoRoot, ["push", "origin", "service-a-v1.0.0"]);
+  runGit(repo.repoRoot, ["reset", "--hard", staleHead]);
+
+  assert.equal(
+    listMergedTags(repo.repoRoot).includes("service-a-v1.0.0"),
+    false
+  );
+  const plan = await buildReleasePlan({ repoRoot: repo.repoRoot });
+  assert.equal(plan.releases.length, 0);
+  assert.ok(plan.modules.every((entry) => entry.action === "SKIP"));
+  const serviceA = planById(plan)["service-a"];
+  assert.equal(serviceA.baseline.kind, "module");
+  assert.equal(serviceA.baseline.tag, "service-a-v1.0.0");
+});
+
+test("15l. module-tag baseline with unreadable POM still rejects version drift", async (t) => {
+  const repo = createTestRepo(t);
+  const pomPath = path.join(repo.repoRoot, "services/service-a/pom.xml");
+  const originalPom = fs.readFileSync(pomPath, "utf8");
+  fs.unlinkSync(pomPath);
+  const tagCommit = commitAll(
+    repo.repoRoot,
+    "chore: remove service-a pom temporarily"
+  );
+  runGit(repo.repoRoot, [
+    "tag",
+    "-a",
+    "service-a-v1.0.0",
+    "-m",
+    "Release service-a 1.0.0",
+    tagCommit,
+  ]);
+  runGit(repo.repoRoot, ["push", "origin", "main"]);
+  runGit(repo.repoRoot, ["push", "origin", "service-a-v1.0.0"]);
+
+  fs.writeFileSync(
+    pomPath,
+    setProjectVersion(originalPom, "2.0.0", "services/service-a/pom.xml"),
+    "utf8"
+  );
+  commitAll(
+    repo.repoRoot,
+    "feat(service-a): restore module with drifted version"
+  );
+  await assert.rejects(
+    buildReleasePlan({ repoRoot: repo.repoRoot }),
+    /Module service-a POM version 2\.0\.0 does not match latest release tag service-a-v1\.0\.0/
+  );
 });
 
 test("release notes tolerate non-URL local remotes", async (t) => {
@@ -549,6 +989,7 @@ test("release notes tolerate non-URL local remotes", async (t) => {
     repoRoot: repo.repoRoot,
     entry: planById(plan)["service-a"],
     config: loadReleaseConfig(repo.repoRoot),
+    releaseTag: plan.releaseTag,
   });
   assert.match(notes, /add feature/);
 });
@@ -566,6 +1007,7 @@ test("dry-run produces transparent plan and changes nothing", async (t) => {
   );
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /Independent release analysis/);
+  assert.match(run.stdout, /Release tag preview: release-\d{4}-\d{2}-\d{2}-[0-9a-f]{7}/);
   assert.match(run.stdout, /service-a[\s\S]*Current version: 1\.0\.0[\s\S]*Next version:\s+1\.1\.0[\s\S]*Action:\s+RELEASE/);
   assert.match(run.stdout, /root-parent \(root-parent\)[\s\S]*Action:\s+NOT RELEASED/);
   assert.match(run.stdout, /Dry run: 1 module release\(s\) planned/);
@@ -573,6 +1015,17 @@ test("dry-run produces transparent plan and changes nothing", async (t) => {
   assert.deepEqual(listMergedTags(repo.repoRoot).sort(), beforeTags);
   assert.equal(fs.readFileSync(path.join(repo.repoRoot, "services/service-a/pom.xml"), "utf8"), beforePom);
   assert.equal(runGit(repo.repoRoot, ["status", "--porcelain"]).stdout, "");
+
+  const jsonRun = spawnSync(
+    process.execPath,
+    [orchestratorPath, "--dry-run", "--json", "--repo", repo.repoRoot],
+    { encoding: "utf8" }
+  );
+  assert.equal(jsonRun.status, 0, jsonRun.stderr);
+  const summary = JSON.parse(jsonRun.stdout);
+  assert.equal(summary.releaseTagPreview, formatReleaseTag(beforeHead));
+  assert.equal(summary.modules.find((entry) => entry.id === "service-a").nextVersion, "1.1.0");
+  assert.equal("releaseTag" in summary, false);
 });
 
 test("targeted POM update changes only the module version and preserves formatting", () => {
@@ -639,10 +1092,10 @@ test("actual repository module inventory, graph, and parent strategy", () => {
     );
   }
   for (const module of discovery.modules) {
-    // Fresh baseline: every module declares its current version as 1.1.0;
-    // the next release run publishes 1.2.0 for all of them.
-    assert.equal(module.pom.version, "1.1.0");
-    assert.ok(module.xml.includes("<version>1.1.0</version>"));
+    // Fresh baseline: every module declares its current version as 1.2.0;
+    // the next release run publishes 1.3.0 for all of them.
+    assert.equal(module.pom.version, "1.2.0");
+    assert.ok(module.xml.includes("<version>1.2.0</version>"));
     assert.ok(
       !module.xml.includes("${project.version}"),
       `${module.id} must not use reactor-coupled project version expressions`

@@ -11,7 +11,7 @@ import {
   runGit,
   tagExists,
 } from "./git.mjs";
-import { generateModuleReleaseNotes } from "./plan.mjs";
+import { formatReleaseTag, generateModuleReleaseNotes } from "./plan.mjs";
 import {
   getOwnProjectVersion,
   setProjectVersion,
@@ -22,12 +22,36 @@ function modulePomAbsolutePath(repoRoot, entry) {
   return path.join(repoRoot, ...entry.pomPath.split("/"));
 }
 
+async function buildCombinedReleaseNotes({
+  repoRoot,
+  plan,
+  releasedEntries,
+  finalHead,
+  finalTag,
+}) {
+  const sections = [];
+  for (const item of releasedEntries) {
+    const notes = await generateModuleReleaseNotes({
+      repoRoot,
+      entry: item.entry,
+      config: plan.config,
+      gitHead: finalHead,
+      releaseTag: finalTag,
+    });
+    sections.push(
+      `## ${item.entry.artifactId} v${item.entry.nextVersion}\n\n${notes.trim()}`
+    );
+  }
+  return `# PhoenixSeal ${finalTag}\n\n${sections.join("\n\n")}`;
+}
+
 export async function executeReleasePlan({
   repoRoot,
   plan,
   publisher,
   env = process.env,
   logger = console,
+  now = new Date(),
 }) {
   if (!publisher) throw new Error("A publisher is required for release execution");
   if (plan.releases.length === 0) {
@@ -42,6 +66,7 @@ export async function executeReleasePlan({
     );
   }
 
+  const startingHead = getHead(repoRoot);
   const repositoryUrl = getRepositoryUrl(repoRoot);
   await publisher.deployParentDescriptor({
     repoRoot,
@@ -59,95 +84,131 @@ export async function executeReleasePlan({
     depVersionUpdates.set(entry.id, entry.nextVersion || entry.currentVersion);
   }
 
-  const released = [];
-  for (const entry of plan.releases) {
-    const pomAbsolutePath = modulePomAbsolutePath(repoRoot, entry);
-    const originalXml = fs.readFileSync(pomAbsolutePath, "utf8");
-    const observedVersion = getOwnProjectVersion(originalXml, entry.pomPath);
-    if (observedVersion !== entry.currentVersion) {
-      throw new Error(
-        `Stale release plan for ${entry.id}: expected ${entry.currentVersion}, found ${observedVersion}`
-      );
+  const releasedEntries = [];
+  let runTag = null;
+  let tagCreated = false;
+  let pushed = false;
+
+  const rollbackLocal = () => {
+    if (tagCreated && runTag) {
+      deleteTag(repoRoot, runTag);
     }
-    if (tagExists(repoRoot, entry.nextTag)) {
-      logger.log(`Release tag already exists for ${entry.id}: ${entry.nextTag}; skipping module.`);
-      // Restore the original POM in case it was partially updated, then skip.
-      fs.writeFileSync(pomAbsolutePath, originalXml, "utf8");
-      continue;
+    runGit(repoRoot, ["reset", "--hard", startingHead], { allowFailure: true });
+  };
+
+  try {
+    for (const entry of plan.releases) {
+      const pomAbsolutePath = modulePomAbsolutePath(repoRoot, entry);
+      const originalXml = fs.readFileSync(pomAbsolutePath, "utf8");
+      const observedVersion = getOwnProjectVersion(originalXml, entry.pomPath);
+      if (observedVersion !== entry.currentVersion) {
+        throw new Error(
+          `Stale release plan for ${entry.id}: expected ${entry.currentVersion}, found ${observedVersion}`
+        );
+      }
+
+      let nextXml = setProjectVersion(
+        originalXml,
+        entry.nextVersion,
+        entry.pomPath
+      );
+      nextXml = updateDependencyVersions(nextXml, depVersionUpdates);
+      fs.writeFileSync(pomAbsolutePath, nextXml, "utf8");
+
+      try {
+        await publisher.deployModule(entry, entry.nextVersion, { repoRoot, env });
+      } catch (error) {
+        fs.writeFileSync(pomAbsolutePath, originalXml, "utf8");
+        throw new Error(
+          `Publishing failed for ${entry.id} ${entry.nextVersion}; POM restored and module was not marked released: ${error.message}`
+        );
+      }
+
+      let commitHash;
+      try {
+        commitHash = commitFile(
+          repoRoot,
+          entry.pomPath,
+          `chore(release): ${entry.artifactId} ${entry.nextVersion} [skip ci]`
+        );
+      } catch (error) {
+        fs.writeFileSync(pomAbsolutePath, originalXml, "utf8");
+        runGit(repoRoot, ["reset", "--", entry.pomPath], { allowFailure: true });
+        throw new Error(
+          `Artifact ${entry.id} ${entry.nextVersion} was published but the release commit failed; POM restored and module was not tagged: ${error.message}`
+        );
+      }
+      releasedEntries.push({ entry, commitHash });
     }
 
-    const notes = await generateModuleReleaseNotes({
+    const finalHead = getHead(repoRoot);
+    runTag = formatReleaseTag(finalHead, now);
+    if (tagExists(repoRoot, runTag)) {
+      // Defense-in-depth: the tag embeds the final commit SHA, so an existing
+      // tag for this commit should already have been resolved as the baseline
+      // and produced zero releases. Never touch a pre-existing tag.
+      throw new Error(
+        `Release tag ${runTag} already exists for ${finalHead}; refusing to overwrite`
+      );
+    }
+    createAnnotatedTag(repoRoot, runTag, `Release ${runTag}`);
+    tagCreated = true;
+    try {
+      pushHeadAndTag(repoRoot, "main", runTag);
+    } catch (error) {
+      throw new Error(
+        `Failed to push release commit/tag ${runTag} to main; remote refs were not updated. The Maven artifacts may already have been published and need reconciliation: ${error.message}`
+      );
+    }
+    pushed = true;
+  } catch (error) {
+    if (!pushed) {
+      rollbackLocal();
+    }
+    throw error;
+  }
+
+  let combinedNotes;
+  let release;
+  try {
+    combinedNotes = await buildCombinedReleaseNotes({
       repoRoot,
-      entry,
-      config: plan.config,
-      gitHead: getHead(repoRoot),
+      plan,
+      releasedEntries,
+      finalHead: getHead(repoRoot),
+      finalTag: runTag,
     });
-    let nextXml = setProjectVersion(
-      originalXml,
-      entry.nextVersion,
-      entry.pomPath
-    );
-    nextXml = updateDependencyVersions(nextXml, depVersionUpdates);
-    fs.writeFileSync(pomAbsolutePath, nextXml, "utf8");
-
-    try {
-      await publisher.deployModule(entry, entry.nextVersion, { repoRoot, env });
-    } catch (error) {
-      // Publishing failed: do not create a release commit, tag, or GitHub Release.
-      fs.writeFileSync(pomAbsolutePath, originalXml, "utf8");
-      throw new Error(
-        `Publishing failed for ${entry.id} ${entry.nextVersion}; POM restored and module was not marked released: ${error.message}`
-      );
-    }
-
-    let commitHash;
-    try {
-      commitHash = commitFile(
-        repoRoot,
-        entry.pomPath,
-        `chore(release): ${entry.artifactId} ${entry.nextVersion} [skip ci]`
-      );
-    } catch (error) {
-      // The artifact may already be published, but do not leave a half-made
-      // release: restore the POM and unstage it so the module is not marked.
-      fs.writeFileSync(pomAbsolutePath, originalXml, "utf8");
-      runGit(repoRoot, ["reset", "--", entry.pomPath], { allowFailure: true });
-      throw new Error(
-        `Artifact ${entry.id} ${entry.nextVersion} was published but the release commit failed; POM restored and module was not tagged: ${error.message}`
-      );
-    }
-    try {
-      createAnnotatedTag(
-        repoRoot,
-        entry.nextTag,
-        `Release ${entry.artifactId} ${entry.nextVersion}`
-      );
-      pushHeadAndTag(repoRoot, "main", entry.nextTag);
-    } catch (error) {
-      deleteTag(repoRoot, entry.nextTag);
-      runGit(repoRoot, ["reset", "--hard", "HEAD~1"], { allowFailure: true });
-      throw new Error(
-        `Failed to push release commit/tag for ${entry.id} ${entry.nextVersion}; remote refs were not updated. The Maven artifact may already have been published and needs reconciliation: ${error.message}`
-      );
-    }
-
-    const release = await publisher.ensureRelease({
-      entry,
-      version: entry.nextVersion,
-      notes,
+    release = await publisher.ensureRelease({
+      tag: runTag,
+      version: runTag,
+      name: `Release ${runTag}`,
+      notes: combinedNotes,
+      modules: releasedEntries.map((item) => ({
+        id: item.entry.id,
+        artifactId: item.entry.artifactId,
+        version: item.entry.nextVersion,
+      })),
       repoRoot,
       env,
       repositoryUrl,
     });
-    released.push({
-      id: entry.id,
-      version: entry.nextVersion,
-      tag: entry.nextTag,
-      commit: commitHash,
-      release,
-    });
-    logger.log(`Released ${entry.id} ${entry.nextVersion} (${entry.nextTag})`);
+  } catch (error) {
+    // The release commit and tag are already on the remote; keep local state
+    // aligned with what was pushed instead of rewinding.
+    throw error;
   }
 
-  return { released };
+  const released = releasedEntries.map((item) => ({
+    id: item.entry.id,
+    version: item.entry.nextVersion,
+    tag: runTag,
+    commit: item.commitHash,
+    release,
+  }));
+  logger.log(
+    `Released ${released.length} module(s) under ${runTag}: ${released
+      .map((entry) => `${entry.id}@${entry.version}`)
+      .join(", ")}`
+  );
+  return { released, tag: runTag, release, notes: combinedNotes };
 }

@@ -267,15 +267,19 @@ export function createFakePublisher({ failOn } = {}) {
         throw new Error(`simulated publish failure for ${entry.id}`);
       }
     },
-    async ensureRelease({ entry, version, notes }) {
+    async ensureRelease({ tag, version, notes, name, modules }) {
       calls.push({
         type: "release",
-        id: entry.id,
+        tag,
         version,
-        tag: entry.nextTag,
         notes,
+        name,
+        modules,
       });
-      return { tag: entry.nextTag, name: `${entry.id} v${version}` };
+      if (failOn === "release") {
+        throw new Error("simulated GitHub Release failure");
+      }
+      return { tag, name: name || `Release ${tag}` };
     },
   };
 }
