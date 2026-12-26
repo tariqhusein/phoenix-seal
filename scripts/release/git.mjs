@@ -34,11 +34,11 @@ export function getMergeBaseHead(repoRoot) {
   return runGit(repoRoot, ["rev-parse", "HEAD"]).stdout;
 }
 
-export function listMergedTags(repoRoot, pattern = "*") {
+export function listMergedTags(repoRoot, pattern = "*", ref = "HEAD") {
   const { stdout } = runGit(repoRoot, [
     "tag",
     "--merged",
-    "HEAD",
+    ref,
     "--list",
     pattern,
   ]);
@@ -47,6 +47,50 @@ export function listMergedTags(repoRoot, pattern = "*") {
 
 export function getTagCommit(repoRoot, tag) {
   return runGit(repoRoot, ["rev-list", "-n", "1", tag]).stdout;
+}
+
+export function isAncestor(repoRoot, ancestor, descendant) {
+  const result = runGit(
+    repoRoot,
+    ["merge-base", "--is-ancestor", ancestor, descendant],
+    { allowFailure: true }
+  );
+  if (result.status === 0) return true;
+  if (result.status === 1) return false;
+  throw new Error(
+    `git merge-base --is-ancestor ${ancestor} ${descendant} failed (exit ${result.status}): ${result.stderr}`
+  );
+}
+
+export function mergeBase(repoRoot, left, right) {
+  return runGit(repoRoot, ["merge-base", left, right]).stdout;
+}
+
+export function getMainBranchTipRef(repoRoot) {
+  for (const ref of ["refs/remotes/origin/main", "refs/heads/main"]) {
+    const result = runGit(repoRoot, ["rev-parse", "--verify", "--quiet", ref], {
+      allowFailure: true,
+    });
+    if (result.status === 0) return ref;
+  }
+  return "HEAD";
+}
+
+/**
+ * Latest `release-*` tag reachable from the main branch tip. Origin's main
+ * ref is preferred so a workflow re-run for an older push SHA still sees the
+ * release tag pushed to main by a later run.
+ */
+export function getLatestReleaseTag(repoRoot) {
+  const ref = getMainBranchTipRef(repoRoot);
+  const result = runGit(
+    repoRoot,
+    ["describe", "--tags", "--abbrev=0", "--match", "release-*", ref],
+    { allowFailure: true }
+  );
+  if (result.status !== 0) return null;
+  const tag = result.stdout.trim();
+  return tag || null;
 }
 
 export function tagExists(repoRoot, tag) {

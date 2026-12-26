@@ -47,6 +47,7 @@ Options:
 
 function jsonSummary(plan) {
   return {
+    releaseTagPreview: plan.releaseTag,
     modules: plan.modules.map((entry) => ({
       id: entry.id,
       path: entry.path,
@@ -106,7 +107,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
       ? "No independent releases required."
       : `Released ${result.released.length} module(s): ${result.released
           .map((entry) => `${entry.id}@${entry.version}`)
-          .join(", ")}`
+          .join(", ")}${result.tag ? ` (release tag ${result.tag})` : ""}`
   );
   return 0;
 }
