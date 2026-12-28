@@ -184,6 +184,106 @@ test("9. module with no relevant changes is skipped", async (t) => {
   assert.ok(plan.modules.every((entry) => entry.action === "SKIP"));
 });
 
+function writeSquashCommit(repoRoot, modulePaths, subject, body) {
+  for (const [index, modulePath] of modulePaths.entries()) {
+    const target = path.join(repoRoot, ...modulePath.split("/"), "src", "main", `Squash${index}.java`);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, `class Squash${index} {}`, "utf8");
+  }
+  return commitAll(repoRoot, `${subject}\n\n${body}`);
+}
+
+test("17. squash merge with non-conventional subject releases from conventional body bullets", async (t) => {
+  const repo = createTestRepo(t);
+  writeSquashCommit(
+    repo.repoRoot,
+    ["services/service-a", "services/service-b"],
+    "Setup the whole stack locally (#10)",
+    "* feat(service-a): run all services locally\n\nInfra/local stack:\n- Add compose service\n\n* fix(service-b): repair healthcheck"
+  );
+  const plan = await buildReleasePlan({ repoRoot: repo.repoRoot });
+  const entries = planById(plan);
+  assert.equal(entries["service-a"].action, "RELEASE");
+  assert.equal(entries["service-a"].releaseType, "minor");
+  assert.equal(entries["service-a"].nextVersion, "1.1.0");
+  // Bullets carry no file set, so every module touched by the squash releases
+  // at the highest bullet type: service-b's fix-only change bumps minor too.
+  assert.equal(entries["service-b"].action, "RELEASE");
+  assert.equal(entries["service-b"].releaseType, "minor");
+  assert.equal(entries["service-b"].nextVersion, "1.1.0");
+  for (const id of ["contracts", "common"]) {
+    assert.equal(entries[id].action, "SKIP");
+  }
+});
+
+test("18. squash merge without conventional content plans zero releases", async (t) => {
+  const repo = createTestRepo(t);
+  writeSquashCommit(
+    repo.repoRoot,
+    ["services/service-a"],
+    "Setup the whole stack locally (#11)",
+    "Bring the stack up under Compose.\n\nInfra/local stack:\n- Add compose service"
+  );
+  const plan = await buildReleasePlan({ repoRoot: repo.repoRoot });
+  assert.equal(plan.releases.length, 0);
+  assert.ok(plan.modules.every((entry) => entry.action === "SKIP"));
+});
+
+test("19. squash merge body bullets drive release notes, not the PR title", async (t) => {
+  const repo = createTestRepo(t);
+  writeSquashCommit(
+    repo.repoRoot,
+    ["services/service-a"],
+    "Setup the whole stack locally (#12)",
+    "* feat(service-a): run all services locally"
+  );
+  const plan = await buildReleasePlan({ repoRoot: repo.repoRoot });
+  const publisher = createFakePublisher();
+  await executeReleasePlan({
+    repoRoot: repo.repoRoot,
+    plan,
+    publisher,
+    env: { GITHUB_REPOSITORY: "tariqhusein/phoenix-seal" },
+  });
+  const releaseCalls = publisher.calls.filter((call) => call.type === "release");
+  assert.equal(releaseCalls.length, 1);
+  // The conventionalcommits writer renders "feat(service-a): run all services
+  // locally" with the scope bolded and the type as a group heading.
+  assert.match(releaseCalls[0].notes, /\*\*service-a:\*\* run all services locally/);
+  assert.match(releaseCalls[0].notes, /### Features/);
+  assert.doesNotMatch(releaseCalls[0].notes, /Setup the whole stack locally/);
+});
+
+test("20. conventional subject with BREAKING CHANGE footer still releases major after squash handling", async (t) => {
+  const repo = createTestRepo(t);
+  writeSquashCommit(
+    repo.repoRoot,
+    ["services/service-a"],
+    "feat(service-a)!: replace protocol (#13)",
+    "BREAKING CHANGE: old protocol removed"
+  );
+  const plan = await buildReleasePlan({ repoRoot: repo.repoRoot });
+  const entries = planById(plan);
+  assert.equal(entries["service-a"].action, "RELEASE");
+  assert.equal(entries["service-a"].releaseType, "major");
+  assert.equal(entries["service-a"].nextVersion, "2.0.0");
+});
+
+test("18b. fix-only squash bullet yields patch for the touched module", async (t) => {
+  const repo = createTestRepo(t);
+  writeSquashCommit(
+    repo.repoRoot,
+    ["services/service-a"],
+    "Repair the release planner (#14)",
+    "* fix(service-a): resolve planner regression"
+  );
+  const plan = await buildReleasePlan({ repoRoot: repo.repoRoot });
+  const entries = planById(plan);
+  assert.equal(entries["service-a"].action, "RELEASE");
+  assert.equal(entries["service-a"].releaseType, "patch");
+  assert.equal(entries["service-a"].nextVersion, "1.0.1");
+});
+
 test("10. root parent change does not automatically release modules", async (t) => {
   const repo = createTestRepo(t);
   const rootPomPath = path.join(repo.repoRoot, "pom.xml");
