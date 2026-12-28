@@ -115,11 +115,7 @@ public class ConversationService {
     // Emit event
     publishConversationCreated(conversation, List.of(creatorMembership, participantMembership));
 
-    log.info(
-        "Created 1:1 conversation {} between {} and {}",
-        conversation.getId(),
-        creatorId,
-        participantId);
+    log.info("Created 1:1 conversation {}", conversation.getId());
     return conversation;
   }
 

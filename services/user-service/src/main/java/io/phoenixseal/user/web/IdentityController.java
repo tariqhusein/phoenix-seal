@@ -183,8 +183,8 @@ public class IdentityController {
             })
             .defaultIfEmpty(new Device(deviceId, owner, request.deviceName(), request.platform()))
             .flatMap(device -> {
-              if (device.getCreatedAt() == null) {
-                // loaded rows always carry created_at; only fresh builds reach here
+              if (device.isNew()) {
+                // Fresh devices are built here; loaded rows were already updated above.
                 device.setPushToken(request.pushToken());
                 if (request.publicKey() != null) {
                   device.setPublicKey(Base64.getDecoder().decode(request.publicKey()));

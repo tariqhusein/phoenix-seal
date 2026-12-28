@@ -5,8 +5,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
+import io.phoenixseal.user.model.Block;
 import io.phoenixseal.user.model.Contact;
+import io.phoenixseal.user.model.ContactSettings;
 import io.phoenixseal.user.model.Device;
+import io.phoenixseal.user.model.User;
 import io.phoenixseal.user.repository.BlockRepository;
 import io.phoenixseal.user.repository.ContactRepository;
 import io.phoenixseal.user.repository.ContactSettingsRepository;
@@ -155,6 +158,76 @@ class InternalControllerTest {
               assertThat(response.getBody()).isNotNull();
               assertThat(response.getBody().contactUserIds()).containsExactly(contactUserId);
             })
+        .verifyComplete();
+  }
+
+  @Test
+  void getContactStatusIncludesTargetMutualApprovalSetting() {
+    UUID targetUserId = UUID.randomUUID();
+    when(contactRepository.getContactStatus(REQUESTER, targetUserId))
+        .thenReturn(Mono.just("PENDING"));
+    when(contactSettingsRepository.findById(targetUserId))
+        .thenReturn(Mono.just(new ContactSettings(targetUserId, true)));
+
+    StepVerifier.create(controller.getContactStatus(targetUserId, REQUESTER.toString()))
+        .assertNext(
+            response -> {
+              assertThat(response.getBody()).isNotNull();
+              assertThat(response.getBody().status()).isEqualTo("PENDING");
+              assertThat(response.getBody().mutualApproval()).isTrue();
+            })
+        .verifyComplete();
+  }
+
+  @Test
+  void checkBlockReportsWhetherBlockExists() {
+    UUID blockedUserId = UUID.randomUUID();
+    UUID otherBlocker = UUID.randomUUID();
+    when(blockRepository.findBlock(REQUESTER, blockedUserId))
+        .thenReturn(Mono.just(new Block(REQUESTER, blockedUserId)));
+
+    StepVerifier.create(controller.checkBlock(blockedUserId, REQUESTER))
+        .assertNext(
+            response -> {
+              assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
+              assertThat(response.getBody()).isNotNull();
+              assertThat(response.getBody().blocked()).isTrue();
+            })
+        .verifyComplete();
+
+    StepVerifier.create(controller.checkBlock(blockedUserId, otherBlocker))
+        .assertNext(
+            response -> {
+              assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
+              assertThat(response.getBody()).isNotNull();
+              assertThat(response.getBody().blocked()).isFalse();
+            })
+        .verifyComplete();
+  }
+
+  @Test
+  void getUserProfileReturnsProfileOrNotFound() {
+    UUID userId = UUID.randomUUID();
+    UUID unknownUserId = UUID.randomUUID();
+    User user = new User(userId, "alice", "Alice");
+    user.setAvatarUrl("https://example.com/avatar.png");
+    when(userRepository.findById(userId)).thenReturn(Mono.just(user));
+    when(userRepository.findById(unknownUserId)).thenReturn(Mono.empty());
+
+    StepVerifier.create(controller.getUserProfile(userId))
+        .assertNext(
+            response -> {
+              assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
+              assertThat(response.getBody()).isNotNull();
+              assertThat(response.getBody().userId()).isEqualTo(userId);
+              assertThat(response.getBody().displayName()).isEqualTo("Alice");
+              assertThat(response.getBody().avatarUrl())
+                  .isEqualTo("https://example.com/avatar.png");
+            })
+        .verifyComplete();
+
+    StepVerifier.create(controller.getUserProfile(unknownUserId))
+        .assertNext(response -> assertThat(response.getStatusCode().value()).isEqualTo(404))
         .verifyComplete();
   }
 }

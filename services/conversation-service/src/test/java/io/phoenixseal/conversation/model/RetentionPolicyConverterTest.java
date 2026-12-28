@@ -118,6 +118,14 @@ class RetentionPolicyConverterTest {
         () -> converter.convertToEntityAttribute("invalid json"));
   }
 
+  @Test
+  void convertToEntityAttribute_unknownType_returnsDefaultPolicy() {
+    RetentionPolicy policy =
+        converter.convertToEntityAttribute("{\"type\": \"UNKNOWN\"}");
+    assertNotNull(policy);
+    assertTrue(policy instanceof RetentionPolicy.DefaultRetentionPolicy);
+  }
+
   @ParameterizedTest
   @MethodSource("timeBasedPolicies")
   void serializationRoundTrip_timeBasedPolicy(int ttlDays) {
@@ -144,6 +152,22 @@ class RetentionPolicyConverterTest {
     // Then - verify JSON contains expected fields
     assertTrue(json.contains("\"type\": \"MESSAGE_COUNT\""));
     assertTrue(json.contains("\"maxMessages\": " + maxMessages));
+  }
+
+  @Test
+  void convertToDatabaseColumn_customSubclass_serializesWithJackson() {
+    String json =
+        converter.convertToDatabaseColumn(
+            new CustomRetentionPolicy());
+
+    assertNotNull(json);
+    assertTrue(json.contains("\"type\""));
+  }
+
+  private static final class CustomRetentionPolicy extends RetentionPolicy {
+    CustomRetentionPolicy() {
+      super(Type.DEFAULT);
+    }
   }
 
   static Stream<Arguments> timeBasedPolicies() {
