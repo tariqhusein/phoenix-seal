@@ -1092,10 +1092,10 @@ test("actual repository module inventory, graph, and parent strategy", () => {
     );
   }
   for (const module of discovery.modules) {
-    // Fresh baseline: every module declares its current version as 1.2.0;
-    // the next release run publishes 1.3.0 for all of them.
-    assert.equal(module.pom.version, "1.2.0");
-    assert.ok(module.xml.includes("<version>1.2.0</version>"));
+    // Versions move independently as releases run, so assert each module pins
+    // its own concrete version instead of comparing against a hard-coded value.
+    assert.equal(getOwnProjectVersion(module.xml, module.pomPath), module.pom.version);
+    assert.ok(module.xml.includes(`<version>${module.pom.version}</version>`));
     assert.ok(
       !module.xml.includes("${project.version}"),
       `${module.id} must not use reactor-coupled project version expressions`
