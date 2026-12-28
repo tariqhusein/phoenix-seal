@@ -165,6 +165,39 @@ function filesTouchingModule(files, modulePath) {
   return files.filter((file) => file === modulePath || file.startsWith(prefix));
 }
 
+// GitHub squash merges land as one commit whose subject is the PR title and
+// whose body lists the branch commits as bullets. When the PR title is not a
+// conventional commit, those bullets are the only record of the branch's
+// commit types, so each conventional bullet becomes an additional analysis
+// pseudo-commit alongside the full-message original (which keeps subject and
+// BREAKING CHANGE footer parsing intact).
+const CONVENTIONAL_BULLET_PATTERN =
+  /^\s*(?:[*+-]\s*)?((?:feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(?:\([^)]*\))?!?:\s+\S.*)$/;
+
+function expandCommitsForAnalysis(commits) {
+  return commits.flatMap((commit) => {
+    const expanded = [
+      {
+        hash: commit.hash,
+        message: commit.message,
+        relevantFiles: commit.relevantFiles,
+      },
+    ];
+    const lines = commit.message.split(/\r?\n/);
+    for (let index = 1; index < lines.length; index += 1) {
+      const match = CONVENTIONAL_BULLET_PATTERN.exec(lines[index]);
+      if (match) {
+        expanded.push({
+          hash: commit.hash,
+          message: match[1],
+          relevantFiles: commit.relevantFiles,
+        });
+      }
+    }
+    return expanded;
+  });
+}
+
 function detectExplicitDependencyUpdates({
   repoRoot,
   baseline,
@@ -336,10 +369,11 @@ export async function buildReleasePlan({ repoRoot, config } = {}) {
       }))
       .filter((commit) => commit.relevantFiles.length > 0);
 
+    const analysisCommits = expandCommitsForAnalysis(commits);
     let semanticReleaseType = null;
     if (commits.length > 0) {
       semanticReleaseType = await analyzeCommits(releaseConfig.analyzerConfig, {
-        commits: commits.map((commit) => ({
+        commits: analysisCommits.map((commit) => ({
           hash: commit.hash,
           message: commit.message,
         })),
@@ -393,7 +427,7 @@ export async function buildReleasePlan({ repoRoot, config } = {}) {
       ...module,
       module,
       baseline,
-      commits: commits.map((commit) => ({
+      commits: analysisCommits.map((commit) => ({
         hash: commit.hash,
         message: commit.message.split(/\r?\n/, 1)[0],
         relevantFiles: commit.relevantFiles,
