@@ -37,8 +37,8 @@ public interface ConversationRepository extends JpaRepository<Conversation, UUID
       SELECT DISTINCT c FROM Conversation c
       JOIN c.memberships m
       WHERE m.userId = :userId
-      AND (:afterSeq IS NULL OR c.updatedAt < :afterSeq)
-      AND (:beforeSeq IS NULL OR c.updatedAt > :beforeSeq)
+      AND (c.updatedAt < :afterSeq)
+      AND (c.updatedAt > :beforeSeq)
       ORDER BY c.updatedAt DESC
       """)
   List<Conversation> findByParticipantUserIdWithCursor(

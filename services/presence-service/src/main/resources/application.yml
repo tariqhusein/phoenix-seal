@@ -32,9 +32,9 @@ management:
       probes:
         enabled: true
       show-details: when-authorized
-  metrics:
-    export:
-      prometheus:
+  prometheus:
+    metrics:
+      export:
         enabled: true
 
 presence:

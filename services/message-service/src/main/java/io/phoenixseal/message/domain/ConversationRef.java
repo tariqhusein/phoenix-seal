@@ -3,6 +3,7 @@ package io.phoenixseal.message.domain;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
@@ -31,4 +32,12 @@ public class ConversationRef {
 
   @Column(name = "created_at")
   private Instant createdAt;
+
+  /** The DB column is NOT NULL; Hibernate sends explicit nulls that override its default. */
+  @PrePersist
+  void onCreate() {
+    if (createdAt == null) {
+      createdAt = Instant.now();
+    }
+  }
 }

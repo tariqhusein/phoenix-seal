@@ -5,8 +5,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.phoenixseal.message.domain.ConversationMemberRef;
 import io.phoenixseal.message.domain.ConversationMemberRefId;
 import io.phoenixseal.message.domain.ConversationRef;
+import io.phoenixseal.message.domain.ConversationSequences;
 import io.phoenixseal.message.repository.ConversationMemberRefRepository;
 import io.phoenixseal.message.repository.ConversationRefRepository;
+import io.phoenixseal.message.repository.ConversationSequencesRepository;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.kafka.annotation.KafkaListener;
@@ -21,6 +23,7 @@ public class ConversationMembershipListener {
   private final ObjectMapper objectMapper;
   private final ConversationRefRepository conversations;
   private final ConversationMemberRefRepository members;
+  private final ConversationSequencesRepository sequences;
 
   /** Applies a conversation creation event and its initial participant set. */
   @KafkaListener(topics = "conversation.created.v1", groupId = "message-service-membership")
@@ -32,6 +35,7 @@ public class ConversationMembershipListener {
       ConversationRef ref = new ConversationRef();
       ref.setConversationId(conversationId);
       conversations.save(ref);
+      seedSequenceRow(conversationId);
     }
     JsonNode participants = payload.path("participants");
     if (participants.isArray()) {
@@ -74,7 +78,16 @@ public class ConversationMembershipListener {
       ConversationRef ref = new ConversationRef();
       ref.setConversationId(conversationId);
       conversations.save(ref);
+      seedSequenceRow(conversationId);
     }
+  }
+
+  /** Creates the seq counter row (0) so the first send allocates seq 1. */
+  private void seedSequenceRow(UUID conversationId) {
+    ConversationSequences counter = new ConversationSequences();
+    counter.setConversationId(conversationId);
+    counter.setLastSeq(0L);
+    sequences.save(counter);
   }
 
   private void upsertMember(UUID conversationId, UUID userId) {

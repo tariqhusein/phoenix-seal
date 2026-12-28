@@ -13,8 +13,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Unit tests for RetentionPolicyConverter.
- * Note: Deserialization tests require Spring-configured ObjectMapper with polymorphic type handling.
- * This test focuses on serialization which works with the converter's ObjectMapper.
+ * The converter serializes the polymorphic policy with an explicit "type" discriminator and
+ * deserializes by mapping the discriminator to the matching subclass.
  */
 class RetentionPolicyConverterTest {
 
@@ -30,8 +30,7 @@ class RetentionPolicyConverterTest {
 
     // Then
     assertNotNull(json);
-    // Subclass field is named "retentioType" (with typo in production code)
-    assertTrue(json.contains("\"retentioType\":\"DEFAULT\""));
+    assertTrue(json.contains("\"type\": \"DEFAULT\""), "expected type discriminator, got: " + json);
   }
 
   @Test
@@ -44,9 +43,8 @@ class RetentionPolicyConverterTest {
 
     // Then
     assertNotNull(json);
-    // Subclass field is named "retentionType"
-    assertTrue(json.contains("\"retentionType\":\"TIME_BASED\""));
-    assertTrue(json.contains("\"ttlDays\":30"));
+    assertTrue(json.contains("\"type\": \"TIME_BASED\""), "expected type discriminator, got: " + json);
+    assertTrue(json.contains("\"ttlDays\": 30"));
   }
 
   @Test
@@ -59,9 +57,8 @@ class RetentionPolicyConverterTest {
 
     // Then
     assertNotNull(json);
-    // Subclass field is named "retentionType"
-    assertTrue(json.contains("\"retentionType\":\"MESSAGE_COUNT\""));
-    assertTrue(json.contains("\"maxMessages\":100"));
+    assertTrue(json.contains("\"type\": \"MESSAGE_COUNT\""), "expected type discriminator, got: " + json);
+    assertTrue(json.contains("\"maxMessages\": 100"));
   }
 
   @Test
@@ -82,7 +79,7 @@ class RetentionPolicyConverterTest {
 
     // Then
     assertNotNull(policy);
-    assertEquals(RetentionPolicy.Type.DEFAULT, getRetentionType(policy));
+    assertEquals(RetentionPolicy.Type.DEFAULT, policy.getType());
   }
 
   @Test
@@ -92,14 +89,26 @@ class RetentionPolicyConverterTest {
 
     // Then
     assertNotNull(policy);
-    assertEquals(RetentionPolicy.Type.DEFAULT, getRetentionType(policy));
+    assertEquals(RetentionPolicy.Type.DEFAULT, policy.getType());
   }
 
-  private RetentionPolicy.Type getRetentionType(RetentionPolicy policy) {
-    if (policy instanceof RetentionPolicy.DefaultRetentionPolicy) {
-      return ((RetentionPolicy.DefaultRetentionPolicy) policy).getRetentioType();
-    }
-    return policy.getRetentionType();
+  @Test
+  void convertToEntityAttribute_roundTripsAllTypes() {
+    RetentionPolicy original = RetentionPolicy.timeBased(7);
+    RetentionPolicy restored = converter.convertToEntityAttribute(
+        converter.convertToDatabaseColumn(original));
+    assertTrue(restored instanceof RetentionPolicy.TimeBasedRetentionPolicy);
+    assertEquals(7, ((RetentionPolicy.TimeBasedRetentionPolicy) restored).getTtlDays());
+
+    RetentionPolicy countOriginal = RetentionPolicy.messageCount(500);
+    RetentionPolicy countRestored = converter.convertToEntityAttribute(
+        converter.convertToDatabaseColumn(countOriginal));
+    assertTrue(countRestored instanceof RetentionPolicy.MessageCountRetentionPolicy);
+    assertEquals(500, ((RetentionPolicy.MessageCountRetentionPolicy) countRestored).getMaxMessages());
+
+    RetentionPolicy defaultRestored = converter.convertToEntityAttribute(
+        converter.convertToDatabaseColumn(RetentionPolicy.defaultPolicy()));
+    assertTrue(defaultRestored instanceof RetentionPolicy.DefaultRetentionPolicy);
   }
 
   @Test
@@ -119,8 +128,8 @@ class RetentionPolicyConverterTest {
     String json = converter.convertToDatabaseColumn(original);
 
     // Then - verify JSON contains expected fields
-    assertTrue(json.contains("\"retentionType\":\"TIME_BASED\""));
-    assertTrue(json.contains("\"ttlDays\":" + ttlDays));
+    assertTrue(json.contains("\"type\": \"TIME_BASED\""));
+    assertTrue(json.contains("\"ttlDays\": " + ttlDays));
   }
 
   @ParameterizedTest
@@ -133,8 +142,8 @@ class RetentionPolicyConverterTest {
     String json = converter.convertToDatabaseColumn(original);
 
     // Then - verify JSON contains expected fields
-    assertTrue(json.contains("\"retentionType\":\"MESSAGE_COUNT\""));
-    assertTrue(json.contains("\"maxMessages\":" + maxMessages));
+    assertTrue(json.contains("\"type\": \"MESSAGE_COUNT\""));
+    assertTrue(json.contains("\"maxMessages\": " + maxMessages));
   }
 
   static Stream<Arguments> timeBasedPolicies() {

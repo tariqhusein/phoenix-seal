@@ -3,12 +3,20 @@ package io.phoenixseal.user.model;
 import java.time.Instant;
 import java.util.UUID;
 import org.springframework.data.annotation.Id;
+import org.springframework.data.annotation.Transient;
+import org.springframework.data.domain.Persistable;
 import org.springframework.data.relational.core.mapping.Column;
 import org.springframework.data.relational.core.mapping.Table;
 
-/** User entity. */
+/**
+ * User entity.
+ *
+ * <p>The primary key is the Keycloak subject, assigned rather than generated, so the entity
+ * implements {@link Persistable} to tell Spring Data R2dbc inserts apart from updates. Without it,
+ * {@code save()} on a new user issues an UPDATE that matches zero rows and persists nothing.
+ */
 @Table("users")
-public class User {
+public class User implements Persistable<UUID> {
 
   @Id
   @Column("user_id")
@@ -32,6 +40,9 @@ public class User {
   @Column("updated_at")
   private Instant updatedAt;
 
+  /** Marks entities created in application code (row mapping leaves this false). */
+  @Transient private boolean fresh;
+
   /** Creates an empty user for persistence mapping. */
   public User() {}
 
@@ -48,6 +59,17 @@ public class User {
     this.displayName = displayName;
     this.createdAt = Instant.now();
     this.updatedAt = Instant.now();
+    this.fresh = true;
+  }
+
+  @Override
+  public UUID getId() {
+    return userId;
+  }
+
+  @Override
+  public boolean isNew() {
+    return fresh;
   }
 
   public UUID getUserId() {

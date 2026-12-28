@@ -256,7 +256,9 @@ public class PresenceDerivationService {
 
   /** Gets the last seen timestamp for a user (max received_at across devices). */
   public Mono<Instant> getLastSeenAt(UUID userId) {
-    return heartbeatRepository.findMaxReceivedAtByUserId(userId);
+    return heartbeatRepository
+        .findLatestByUserId(userId)
+        .map(io.phoenixseal.presence.model.DeviceHeartbeat::getReceivedAt);
   }
 
   /**

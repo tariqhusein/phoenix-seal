@@ -7,8 +7,10 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.phoenixseal.message.domain.ConversationMemberRef;
 import io.phoenixseal.message.domain.ConversationRef;
+import io.phoenixseal.message.domain.ConversationSequences;
 import io.phoenixseal.message.repository.ConversationMemberRefRepository;
 import io.phoenixseal.message.repository.ConversationRefRepository;
+import io.phoenixseal.message.repository.ConversationSequencesRepository;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -25,11 +27,13 @@ class ConversationMembershipListenerTest {
 
   @Mock private ConversationRefRepository conversations;
   @Mock private ConversationMemberRefRepository members;
+  @Mock private ConversationSequencesRepository sequences;
   private ConversationMembershipListener listener;
 
   @BeforeEach
   void setUp() {
-    listener = new ConversationMembershipListener(new ObjectMapper(), conversations, members);
+    listener =
+        new ConversationMembershipListener(new ObjectMapper(), conversations, members, sequences);
   }
 
   @Test
@@ -46,6 +50,7 @@ class ConversationMembershipListenerTest {
 
     verify(conversations).save(any(ConversationRef.class));
     verify(members).save(any(ConversationMemberRef.class));
+    verify(sequences).save(any(ConversationSequences.class));
   }
 
   @Test

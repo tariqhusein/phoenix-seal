@@ -21,26 +21,17 @@ class RetentionPolicyTest {
   @Test
   void defaultPolicy_isValid() {
     RetentionPolicy policy = RetentionPolicy.defaultPolicy();
-    // DefaultRetentionPolicy has field "retentioType" (typo in production code)
-    // Use reflection or cast to access the correct getter
-    assertEquals(RetentionPolicy.Type.DEFAULT, getRetentionType(policy));
+    assertEquals(RetentionPolicy.Type.DEFAULT, policy.getType());
 
     Set<ConstraintViolation<RetentionPolicy>> violations = validator.validate(policy);
     assertTrue(violations.isEmpty());
-  }
-
-  private RetentionPolicy.Type getRetentionType(RetentionPolicy policy) {
-    if (policy instanceof RetentionPolicy.DefaultRetentionPolicy) {
-      return ((RetentionPolicy.DefaultRetentionPolicy) policy).getRetentioType();
-    }
-    return policy.getRetentionType();
   }
 
   @ParameterizedTest
   @ValueSource(ints = {1, 30, 180, 365})
   void timeBasedPolicy_validTtlDays(int ttlDays) {
     RetentionPolicy policy = RetentionPolicy.timeBased(ttlDays);
-    assertEquals(RetentionPolicy.Type.TIME_BASED, policy.getRetentionType());
+    assertEquals(RetentionPolicy.Type.TIME_BASED, policy.getType());
     assertEquals(ttlDays, ((RetentionPolicy.TimeBasedRetentionPolicy) policy).getTtlDays());
 
     Set<ConstraintViolation<RetentionPolicy>> violations = validator.validate(policy);
@@ -60,7 +51,7 @@ class RetentionPolicyTest {
   @ValueSource(ints = {100, 500, 1000, 5000, 10000})
   void messageCountPolicy_validMaxMessages(int maxMessages) {
     RetentionPolicy policy = RetentionPolicy.messageCount(maxMessages);
-    assertEquals(RetentionPolicy.Type.MESSAGE_COUNT, policy.getRetentionType());
+    assertEquals(RetentionPolicy.Type.MESSAGE_COUNT, policy.getType());
     assertEquals(maxMessages, ((RetentionPolicy.MessageCountRetentionPolicy) policy).getMaxMessages());
 
     Set<ConstraintViolation<RetentionPolicy>> violations = validator.validate(policy);
@@ -78,8 +69,16 @@ class RetentionPolicyTest {
 
   @Test
   void factoryMethods_createCorrectTypes() {
-    assertEquals(RetentionPolicy.Type.DEFAULT, getRetentionType(RetentionPolicy.defaultPolicy()));
-    assertEquals(RetentionPolicy.Type.TIME_BASED, RetentionPolicy.timeBased(30).getRetentionType());
-    assertEquals(RetentionPolicy.Type.MESSAGE_COUNT, RetentionPolicy.messageCount(500).getRetentionType());
+    assertEquals(RetentionPolicy.Type.DEFAULT, RetentionPolicy.defaultPolicy().getType());
+    assertEquals(RetentionPolicy.Type.TIME_BASED, RetentionPolicy.timeBased(30).getType());
+    assertEquals(RetentionPolicy.Type.MESSAGE_COUNT, RetentionPolicy.messageCount(500).getType());
+  }
+
+  @Test
+  void legacyAccessors_stillWork() {
+    RetentionPolicy policy = RetentionPolicy.defaultPolicy();
+    assertEquals(RetentionPolicy.Type.DEFAULT, policy.getRetentionType());
+    policy.setRetentionType(RetentionPolicy.Type.MESSAGE_COUNT);
+    assertEquals(RetentionPolicy.Type.MESSAGE_COUNT, policy.getType());
   }
 }

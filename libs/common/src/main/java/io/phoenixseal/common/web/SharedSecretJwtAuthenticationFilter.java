@@ -19,10 +19,16 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Servlet shared-secret JWT authentication filter. Protects {@code /api/v1/**}: a valid HS256 JWT
- * signed with the shared secret and carrying claims {@code sub} and {@code dev} is required,
- * otherwise 401 {@code application/problem+json} with {@code WWW-Authenticate: Bearer}. The token
- * is never echoed in error bodies (ADR-0002 &#167;1, &#167;6).
+ * Servlet authentication filter. In local dev mode, when {@code phoenixseal.dev.jwt.secret} is
+ * configured, it protects {@code /api/v1/**} with HS256 tokens signed with the shared secret and
+ * carrying claims {@code sub} and {@code dev}; otherwise 401 {@code application/problem+json} with
+ * {@code WWW-Authenticate: Bearer}. The token is never echoed in error bodies (ADR-0002 &#167;1,
+ * &#167;6).
+ *
+ * <p>When no shared secret is configured, the gateway is the authentication boundary (ADR-0003):
+ * the filter instead copies the gateway-set {@code X-User-Id} and {@code X-Device-Id} headers into
+ * the {@code phoenixseal.sub} and {@code phoenixseal.device} request attributes so controllers
+ * written for the shared-secret claims keep working behind the gateway.
  */
 @Component
 public class SharedSecretJwtAuthenticationFilter extends OncePerRequestFilter {
@@ -62,6 +68,11 @@ public class SharedSecretJwtAuthenticationFilter extends OncePerRequestFilter {
   private void doFilter0(
       HttpServletRequest request, HttpServletResponse response, FilterChain chain)
       throws ServletException, IOException {
+    if (!validator.isConfigured()) {
+      copyGatewayIdentity(request);
+      chain.doFilter(request, response);
+      return;
+    }
     String auth = request.getHeader(HEADER);
     SharedSecretJwtClaims claims;
     try {
@@ -81,6 +92,23 @@ public class SharedSecretJwtAuthenticationFilter extends OncePerRequestFilter {
       return;
     }
     chain.doFilter(request, response);
+  }
+
+  private static void copyGatewayIdentity(HttpServletRequest request) {
+    Object existingSub = request.getAttribute("phoenixseal.sub");
+    if (existingSub == null) {
+      String userId = request.getHeader("X-User-Id");
+      if (userId != null && !userId.isBlank()) {
+        request.setAttribute("phoenixseal.sub", userId);
+      }
+    }
+    Object existingDevice = request.getAttribute("phoenixseal.device");
+    if (existingDevice == null) {
+      String deviceId = request.getHeader("X-Device-Id");
+      if (deviceId != null && !deviceId.isBlank()) {
+        request.setAttribute("phoenixseal.device", deviceId);
+      }
+    }
   }
 
   private void writeUnauthorized(

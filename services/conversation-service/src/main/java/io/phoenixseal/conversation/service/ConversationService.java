@@ -14,6 +14,7 @@ import io.phoenixseal.conversation.repository.MembershipRepository;
 import io.phoenixseal.conversation.repository.RecordRequestRepository;
 import io.phoenixseal.conversation.web.ConversationDtos;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -34,6 +35,11 @@ public class ConversationService {
   private static final Logger log = LoggerFactory.getLogger(ConversationService.class);
   private static final int DEFAULT_PAGE_SIZE = 20;
   private static final int MAX_PAGE_SIZE = 100;
+  /** Safe cursor sentinels inside Postgres's timestamptz range (4713 BC - 294276 AD). */
+  private static final OffsetDateTime EPOCH_START =
+      OffsetDateTime.of(1970, 1, 1, 0, 0, 0, 0, ZoneOffset.UTC);
+  private static final OffsetDateTime EPOCH_END =
+      OffsetDateTime.of(9999, 12, 31, 23, 59, 59, 0, ZoneOffset.UTC);
 
   private final ConversationRepository conversationRepository;
   private final MembershipRepository membershipRepository;
@@ -99,6 +105,10 @@ public class ConversationService {
             .role(Membership.Role.MEMBER)
             .build();
 
+    List<Membership> memberships = new ArrayList<>();
+    memberships.add(creatorMembership);
+    memberships.add(participantMembership);
+    conversation.getMemberships().addAll(memberships);
     membershipRepository.save(creatorMembership);
     membershipRepository.save(participantMembership);
 
@@ -116,13 +126,14 @@ public class ConversationService {
   /** Create a group conversation. */
   public Conversation createGroup(
       UUID creatorId, List<UUID> participantIds, String name, String description) {
-    // Validate participant count
-    if (participantIds.size() < 2) {
+    // The creator is added as a member automatically, so the listed
+    // participants plus the creator must form a group of at least 2.
+    if (participantIds.isEmpty()) {
       throw ConversationException.invalidParticipantCountGroup();
     }
 
     int limit = getDefaultParticipantLimit();
-    if (participantIds.size() > limit) {
+    if (participantIds.size() + 1 > limit) {
       throw ConversationException.participantLimitExceeded(limit);
     }
 
@@ -174,6 +185,7 @@ public class ConversationService {
       memberships.add(membership);
       membershipRepository.save(membership);
     }
+    conversation.getMemberships().addAll(memberships);
 
     // Emit event
     publishConversationCreated(conversation, memberships);
@@ -211,8 +223,13 @@ public class ConversationService {
       UUID userId, String beforeSeq, String afterSeq, Integer limit) {
 
     int pageSize = Math.min(limit != null ? limit : DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE);
-    OffsetDateTime before = beforeSeq != null ? OffsetDateTime.parse(beforeSeq) : null;
-    OffsetDateTime after = afterSeq != null ? OffsetDateTime.parse(afterSeq) : null;
+    // Cursor bounds are never passed as null to the repository query; Postgres cannot
+    // type a null parameter, and OffsetDateTime.MIN/MAX exceed its timestamp range,
+    // so use safe epoch-based sentinels covering all real conversation timestamps.
+    OffsetDateTime before =
+        beforeSeq != null ? OffsetDateTime.parse(beforeSeq) : EPOCH_START;
+    OffsetDateTime after =
+        afterSeq != null ? OffsetDateTime.parse(afterSeq) : EPOCH_END;
 
     Pageable pageable = PageRequest.of(0, pageSize + 1, Sort.by(Sort.Direction.DESC, "updatedAt"));
 
@@ -345,6 +362,10 @@ public class ConversationService {
             .build();
 
     membership = membershipRepository.save(membership);
+    // Keep the in-memory collection in sync: addParticipant is followed by a
+    // re-read in the same request, which returns the managed Conversation from
+    // the persistence context and would otherwise omit the new member.
+    conversation.getMemberships().add(membership);
 
     // Update conversation updatedAt
     conversation.setUpdatedAt(OffsetDateTime.now());

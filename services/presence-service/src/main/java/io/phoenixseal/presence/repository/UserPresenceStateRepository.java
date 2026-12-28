@@ -3,6 +3,7 @@ package io.phoenixseal.presence.repository;
 import io.phoenixseal.presence.model.UserPresenceState;
 import java.time.Instant;
 import java.util.UUID;
+import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
 import org.springframework.data.r2dbc.repository.R2dbcRepository;
 import org.springframework.data.repository.query.Param;
@@ -13,6 +14,7 @@ import reactor.core.publisher.Mono;
 public interface UserPresenceStateRepository extends R2dbcRepository<UserPresenceState, UUID> {
 
   /** Upserts a presence state record. */
+  @Modifying
   @Query(
       """
       INSERT INTO user_presence_state (user_id, presence, last_emitted_at, last_derived_at, consecutive_same_state_count, updated_at)

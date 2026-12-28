@@ -1,0 +1,287 @@
+### ============================================================================
+### PhoenixSeal local E2E: 02 - Key service through the gateway
+### Publish and fetch public key bundles; validation and ownership checks.
+###
+### Prerequisites: 00-health-and-auth.http (tokens), 01-user.http (devices registered).
+### ============================================================================
+
+### 2.1 Publish Alice device key bundle -> 204
+PUT {{gatewayUrl}}/api/v1/users/{{aliceId}}/devices/{{aliceDevice}}/keys
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{
+  "registrationId": 1234,
+  "identityKey": "lSfuaoAUbm0v1SqOTYpDAyHtWafETHmCR//1lvgoyjQ=",
+  "signatureScheme": "xeddsa",
+  "signedPreKey": {
+    "keyId": 7,
+    "publicKey": "WHRpPgIjsSz4GnIcs7jKwVUuALbUfnL0X3dZLyW05BI=",
+    "signature": "PTgo2od/K8uXFTdCtYAMugeFBSUMyLdvIU5BnlX1nCi9k9ilPGhj/2cVIWqKJyAZaLX70aBDD3Ogr1tTGX9XAA=="
+  },
+  "oneTimePreKeys": [
+    { "keyId": 1, "publicKey": "lSfuaoAUbm0v1SqOTYpDAyHtWafETHmCR//1lvgoyjQ=" },
+    { "keyId": 2, "publicKey": "lSfuaoAUbm0v1SqOTYpDAyHtWafETHmCR//1lvgoyjQ=" }
+  ]
+}
+
+> {%
+    client.test("alice keys published", function() {
+        client.assert(response.status === 204, "expected 204, got " + response.status);
+    });
+%}
+
+### 2.2 Publish Bob device key bundle -> 204
+PUT {{gatewayUrl}}/api/v1/users/{{bobId}}/devices/{{bobDevice}}/keys
+Authorization: Bearer {{bob_token}}
+Content-Type: application/json
+
+{
+  "registrationId": 2345,
+  "identityKey": "lSfuaoAUbm0v1SqOTYpDAyHtWafETHmCR//1lvgoyjQ=",
+  "signatureScheme": "xeddsa",
+  "signedPreKey": {
+    "keyId": 8,
+    "publicKey": "WHRpPgIjsSz4GnIcs7jKwVUuALbUfnL0X3dZLyW05BI=",
+    "signature": "PTgo2od/K8uXFTdCtYAMugeFBSUMyLdvIU5BnlX1nCi9k9ilPGhj/2cVIWqKJyAZaLX70aBDD3Ogr1tTGX9XAA=="
+  },
+  "oneTimePreKeys": []
+}
+
+> {%
+    client.test("bob keys published", function() {
+        client.assert(response.status === 204, "expected 204, got " + response.status);
+    });
+%}
+
+### 2.3 Publish Charlie device key bundle -> 204
+PUT {{gatewayUrl}}/api/v1/users/{{charlieId}}/devices/{{charlieDevice}}/keys
+Authorization: Bearer {{charlie_token}}
+Content-Type: application/json
+
+{
+  "registrationId": 3456,
+  "identityKey": "lSfuaoAUbm0v1SqOTYpDAyHtWafETHmCR//1lvgoyjQ=",
+  "signatureScheme": "xeddsa",
+  "signedPreKey": {
+    "keyId": 9,
+    "publicKey": "WHRpPgIjsSz4GnIcs7jKwVUuALbUfnL0X3dZLyW05BI=",
+    "signature": "PTgo2od/K8uXFTdCtYAMugeFBSUMyLdvIU5BnlX1nCi9k9ilPGhj/2cVIWqKJyAZaLX70aBDD3Ogr1tTGX9XAA=="
+  },
+  "oneTimePreKeys": []
+}
+
+> {%
+    client.test("charlie keys published", function() {
+        client.assert(response.status === 204, "expected 204, got " + response.status);
+    });
+%}
+
+### 2.4 Bob fetches Alice's key bundle (one-time prekey consumed)
+GET {{gatewayUrl}}/api/v1/users/{{aliceId}}/keys
+Authorization: Bearer {{bob_token}}
+
+> {%
+    client.test("alice key bundle fetched", function() {
+        client.assert(response.status === 200, "expected 200, got " + response.status);
+        client.assert(response.body.devices.length >= 1, "no devices returned");
+        var device = response.body.devices.filter(function(d) {
+            return d.deviceId === "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+        })[0];
+        client.assert(!!device, "alice device missing from bundle");
+        client.assert(device.registrationId === 1234, "unexpected registrationId");
+        client.assert(device.signatureScheme === "xeddsa", "unexpected signatureScheme");
+        client.assert(!!device.signedPreKey, "missing signedPreKey");
+    });
+%}
+
+### 2.5 Alice fetches Bob's key bundle
+GET {{gatewayUrl}}/api/v1/users/{{bobId}}/keys
+Authorization: Bearer {{alice_token}}
+
+> {%
+    client.test("bob key bundle fetched", function() {
+        client.assert(response.status === 200, "expected 200, got " + response.status);
+        var device = response.body.devices.filter(function(d) {
+            return d.deviceId === "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+        })[0];
+        client.assert(!!device, "bob device missing from bundle");
+        client.assert(device.registrationId === 2345, "unexpected registrationId");
+    });
+%}
+
+### 2.6 Key bundle of a user with no published keys returns an empty device list
+GET {{gatewayUrl}}/api/v1/users/{{unknownUserId}}/keys
+Authorization: Bearer {{alice_token}}
+
+> {%
+    client.test("unknown user returns empty devices", function() {
+        client.assert(response.status === 200, "expected 200, got " + response.status);
+        client.assert(Array.isArray(response.body.devices), "devices is not an array");
+        client.assert(response.body.devices.length === 0, "expected empty devices");
+    });
+%}
+
+### 2.7 Fetching keys requires authentication
+GET {{gatewayUrl}}/api/v1/users/{{aliceId}}/keys
+
+> {%
+    client.test("unauthenticated key fetch is 401", function() {
+        client.assert(response.status === 401, "expected 401, got " + response.status);
+    });
+%}
+
+### 2.8 Publishing for another user is forbidden
+PUT {{gatewayUrl}}/api/v1/users/{{bobId}}/devices/{{bobDevice}}/keys
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{
+  "registrationId": 1234,
+  "identityKey": "lSfuaoAUbm0v1SqOTYpDAyHtWafETHmCR//1lvgoyjQ=",
+  "signatureScheme": "xeddsa",
+  "signedPreKey": {
+    "keyId": 7,
+    "publicKey": "WHRpPgIjsSz4GnIcs7jKwVUuALbUfnL0X3dZLyW05BI=",
+    "signature": "PTgo2od/K8uXFTdCtYAMugeFBSUMyLdvIU5BnlX1nCi9k9ilPGhj/2cVIWqKJyAZaLX70aBDD3Ogr1tTGX9XAA=="
+  },
+  "oneTimePreKeys": []
+}
+
+> {%
+    client.test("publishing for another user is 403", function() {
+        client.assert(response.status === 403, "expected 403, got " + response.status);
+        client.assert(response.body.code === "forbidden", "unexpected code " + response.body.code);
+    });
+%}
+
+### 2.9 Unsupported signature scheme is rejected
+PUT {{gatewayUrl}}/api/v1/users/{{aliceId}}/devices/{{aliceDevice}}/keys
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{
+  "registrationId": 1234,
+  "identityKey": "lSfuaoAUbm0v1SqOTYpDAyHtWafETHmCR//1lvgoyjQ=",
+  "signatureScheme": "ed25519",
+  "signedPreKey": {
+    "keyId": 7,
+    "publicKey": "WHRpPgIjsSz4GnIcs7jKwVUuALbUfnL0X3dZLyW05BI=",
+    "signature": "PTgo2od/K8uXFTdCtYAMugeFBSUMyLdvIU5BnlX1nCi9k9ilPGhj/2cVIWqKJyAZaLX70aBDD3Ogr1tTGX9XAA=="
+  },
+  "oneTimePreKeys": []
+}
+
+> {%
+    client.test("invalid signatureScheme is 400", function() {
+        client.assert(response.status === 400, "expected 400, got " + response.status);
+    });
+%}
+
+### 2.10 Identity key with wrong length is rejected
+PUT {{gatewayUrl}}/api/v1/users/{{aliceId}}/devices/{{aliceDevice}}/keys
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{
+  "registrationId": 1234,
+  "identityKey": "AAAA",
+  "signatureScheme": "xeddsa",
+  "signedPreKey": {
+    "keyId": 7,
+    "publicKey": "WHRpPgIjsSz4GnIcs7jKwVUuALbUfnL0X3dZLyW05BI=",
+    "signature": "PTgo2od/K8uXFTdCtYAMugeFBSUMyLdvIU5BnlX1nCi9k9ilPGhj/2cVIWqKJyAZaLX70aBDD3Ogr1tTGX9XAA=="
+  },
+  "oneTimePreKeys": []
+}
+
+> {%
+    client.test("short identityKey is 400", function() {
+        client.assert(response.status === 400, "expected 400, got " + response.status);
+    });
+%}
+
+### 2.11 registrationId outside 1..16383 is rejected
+PUT {{gatewayUrl}}/api/v1/users/{{aliceId}}/devices/{{aliceDevice}}/keys
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{
+  "registrationId": 0,
+  "identityKey": "lSfuaoAUbm0v1SqOTYpDAyHtWafETHmCR//1lvgoyjQ=",
+  "signatureScheme": "xeddsa",
+  "signedPreKey": {
+    "keyId": 7,
+    "publicKey": "WHRpPgIjsSz4GnIcs7jKwVUuALbUfnL0X3dZLyW05BI=",
+    "signature": "PTgo2od/K8uXFTdCtYAMugeFBSUMyLdvIU5BnlX1nCi9k9ilPGhj/2cVIWqKJyAZaLX70aBDD3Ogr1tTGX9XAA=="
+  },
+  "oneTimePreKeys": []
+}
+
+> {%
+    client.test("registrationId 0 is 400", function() {
+        client.assert(response.status === 400, "expected 400, got " + response.status);
+    });
+%}
+
+### 2.12 Short signed-prekey signature is rejected
+PUT {{gatewayUrl}}/api/v1/users/{{aliceId}}/devices/{{aliceDevice}}/keys
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{
+  "registrationId": 1234,
+  "identityKey": "lSfuaoAUbm0v1SqOTYpDAyHtWafETHmCR//1lvgoyjQ=",
+  "signatureScheme": "xeddsa",
+  "signedPreKey": {
+    "keyId": 7,
+    "publicKey": "WHRpPgIjsSz4GnIcs7jKwVUuALbUfnL0X3dZLyW05BI=",
+    "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+  },
+  "oneTimePreKeys": []
+}
+
+> {%
+    client.test("short signature is 400", function() {
+        client.assert(response.status === 400, "expected 400, got " + response.status);
+    });
+%}
+
+### 2.13 Unknown/private fields are rejected (no private key material accepted)
+PUT {{gatewayUrl}}/api/v1/users/{{aliceId}}/devices/{{aliceDevice}}/keys
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{
+  "registrationId": 1234,
+  "identityKey": "lSfuaoAUbm0v1SqOTYpDAyHtWafETHmCR//1lvgoyjQ=",
+  "signatureScheme": "xeddsa",
+  "signedPreKey": {
+    "keyId": 7,
+    "publicKey": "WHRpPgIjsSz4GnIcs7jKwVUuALbUfnL0X3dZLyW05BI=",
+    "signature": "PTgo2od/K8uXFTdCtYAMugeFBSUMyLdvIU5BnlX1nCi9k9ilPGhj/2cVIWqKJyAZaLX70aBDD3Ogr1tTGX9XAA=="
+  },
+  "oneTimePreKeys": [],
+  "privateKey": "must-not-be-accepted"
+}
+
+> {%
+    client.test("unknown privateKey field is 400", function() {
+        client.assert(response.status === 400, "expected 400, got " + response.status);
+    });
+%}
+
+### 2.14 Alice's stored bundle still intact after rejected publishes
+GET {{gatewayUrl}}/api/v1/users/{{aliceId}}/keys
+Authorization: Bearer {{bob_token}}
+
+> {%
+    client.test("alice bundle unchanged after invalid publishes", function() {
+        client.assert(response.status === 200, "expected 200, got " + response.status);
+        var device = response.body.devices.filter(function(d) {
+            return d.deviceId === "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+        })[0];
+        client.assert(!!device, "alice device missing");
+        client.assert(device.signatureScheme === "xeddsa", "signatureScheme changed");
+    });
+%}

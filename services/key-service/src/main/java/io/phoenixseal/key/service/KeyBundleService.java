@@ -73,7 +73,7 @@ public class KeyBundleService {
     dk.setSignatureScheme(request.getSignatureScheme());
     dk.setCreatedAt(now);
     dk.setUpdatedAt(now);
-    deviceKeys.save(dk);
+    deviceKeys.saveAndFlush(dk);
 
     SignedPreKey spk = new SignedPreKey();
     spk.setDeviceId(deviceId);

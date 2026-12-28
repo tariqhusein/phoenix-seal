@@ -2,7 +2,6 @@ package io.phoenixseal.gateway.realtime;
 
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.retry.annotation.Retry;
-import io.github.resilience4j.timelimiter.annotation.TimeLimiter;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.cloud.openfeign.FeignClient;
@@ -29,7 +28,6 @@ public interface ConversationServiceClient {
   @GetMapping("/internal/conversations/{conversationId}/participants")
   @CircuitBreaker(name = "conversationService")
   @Retry(name = "conversationService")
-  @TimeLimiter(name = "conversationService")
   ResponseEntity<List<String>> getParticipantIds(
       @PathVariable("conversationId") UUID conversationId,
       @RequestHeader("X-Internal-Requester") String requester);

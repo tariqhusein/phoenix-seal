@@ -2,6 +2,7 @@ package io.phoenixseal.user.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -46,6 +47,18 @@ class IdentityControllerTest {
   void setUp() {
     controller = new IdentityController(contacts, settings, blocks, devices, users);
     UserContext.set(OWNER.toString(), "correlation");
+    // ensureUserExists touches the users repository on every insert path; default to "found"
+    // so tests that do not care about user upserts are unaffected.
+    lenient()
+        .when(users.findById(any(UUID.class)))
+        .thenReturn(Mono.just(new User(OWNER, "owner", null)));
+    lenient()
+        .when(users.save(any(User.class)))
+        .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+    // registerDevice looks the device up first (upsert semantics); default to "not found".
+    lenient()
+        .when(devices.findById(any(UUID.class)))
+        .thenReturn(Mono.empty());
   }
 
   @AfterEach
