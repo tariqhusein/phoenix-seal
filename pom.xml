@@ -135,20 +135,8 @@
         </snapshotRepository>
     </distributionManagement>
 
-    <!-- Allow reactor builds and external consumers to resolve published internal modules. -->
-    <repositories>
-        <repository>
-            <id>github</id>
-            <name>GitHub Packages</name>
-            <url>https://maven.pkg.github.com/tariqhusein/phoenix-seal</url>
-            <releases>
-                <enabled>true</enabled>
-            </releases>
-            <snapshots>
-                <enabled>false</enabled>
-            </snapshots>
-        </repository>
-    </repositories>
+    <!-- Allow reactor builds and external consumers to resolve published internal modules:
+         see the github-packages profile below. -->
 
     <build>
         <pluginManagement>
@@ -158,6 +146,14 @@
                     <groupId>org.springframework.boot</groupId>
                     <artifactId>spring-boot-maven-plugin</artifactId>
                     <version>${spring-boot.version}</version>
+                    <executions>
+                        <execution>
+                            <id>repackage</id>
+                            <goals>
+                                <goal>repackage</goal>
+                            </goals>
+                        </execution>
+                    </executions>
                 </plugin>
 
                 <plugin>
@@ -314,6 +310,27 @@
     </build>
 
     <profiles>
+        <!-- GitHub Packages hosts this project's released artifacts. It requires
+             authentication even for reads, so it is only activated on demand:
+             anonymous builds (Docker image builds, CI) resolve everything from
+             Maven Central and the local reactor instead of collecting 401s. -->
+        <profile>
+            <id>github-packages</id>
+            <repositories>
+                <repository>
+                    <id>github</id>
+                    <name>GitHub Packages</name>
+                    <url>https://maven.pkg.github.com/tariqhusein/phoenix-seal</url>
+                    <releases>
+                        <enabled>true</enabled>
+                    </releases>
+                    <snapshots>
+                        <enabled>false</enabled>
+                    </snapshots>
+                </repository>
+            </repositories>
+        </profile>
+
         <profile>
             <id>sonar</id>
 

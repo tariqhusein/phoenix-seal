@@ -1,0 +1,140 @@
+### ============================================================================
+### PhoenixSeal local E2E: 07 - Retention through internal and admin endpoints
+### Retention policy application, message-service internal run (service-to-
+### service), and retention-worker admin trigger (async).
+###
+### NOTE: /internal/retention/run (message-service, port 8084) and
+### /admin/retention/run (retention-worker, port 8087) are internal/admin
+### surfaces - they are NOT routed through the gateway by design. These calls
+### are service-level verification.
+###
+### scripts/verify-retention-deletion.py exercises an actual deletion end to
+### end (it needs >maxMessages messages to delete, which is impractical in an
+### .http file); here we prove the plumbing, authorization, and reporting.
+###
+### Prerequisites: 00..06 (conversation_id, group_conversation_id from 03,
+### group_msg_seq from 04).
+### ============================================================================
+
+### 7.1 Alice sets a MESSAGE_COUNT retention policy on the group -> 200
+PATCH {{gatewayUrl}}/api/v1/conversations/{{group_conversation_id}}
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{ "retentionPolicy": { "type": "MESSAGE_COUNT", "maxMessages": 100 } }
+
+> {%
+    client.test("MESSAGE_COUNT policy applied", function() {
+        client.assert(response.status === 200, "expected 200, got " + response.status);
+        client.assert(response.body.retentionPolicy.type === "MESSAGE_COUNT", "wrong type");
+        client.assert(response.body.retentionPolicy.maxMessages === 100, "wrong maxMessages");
+    });
+%}
+
+### 7.2 Internal retention run without X-Internal-Requester -> 400
+# (message-service internal endpoint, direct port 8084)
+POST {{messageServiceUrl}}/internal/retention/run
+Content-Type: application/json
+
+{ "conversationId": "{{group_conversation_id}}" }
+
+> {%
+    client.test("internal run without requester header is 400", function() {
+        client.assert(response.status === 400, "expected 400, got " + response.status);
+    });
+%}
+
+### 7.3 Internal retention run scoped to the group -> 200, nothing to delete
+POST {{messageServiceUrl}}/internal/retention/run
+X-Internal-Requester: retention-worker
+Content-Type: application/json
+
+{ "conversationId": "{{group_conversation_id}}" }
+
+> {%
+    client.test("internal retention run succeeds", function() {
+        client.assert(response.status === 200, "expected 200, got " + response.status);
+        client.assert(response.body.conversationId === client.global.get("group_conversation_id"),
+            "wrong conversationId in result");
+        client.assert(response.body.deletedCount === 0,
+            "nothing should be deleted (1 message < 100 cap), got " + response.body.deletedCount);
+        client.assert(response.body.failedCount === 0, "expected zero failures");
+    });
+%}
+
+### 7.4 Internal retention run over all conversations -> 200
+POST {{messageServiceUrl}}/internal/retention/run
+X-Internal-Requester: retention-worker
+Content-Type: application/json
+
+{ }
+
+> {%
+    client.test("internal retention run covers all conversations", function() {
+        client.assert(response.status === 200, "expected 200, got " + response.status);
+        client.assert(response.body.conversationId === null,
+            "conversationId should be null for a global run");
+        client.assert(response.body.failedCount === 0, "expected zero failures");
+    });
+%}
+
+### 7.5 Admin trigger for one conversation -> 202 ACCEPTED
+# (retention-worker admin endpoint, direct port 8087; async - the worker
+# calls back into message-service's /internal/retention/run)
+POST {{retentionWorkerUrl}}/admin/retention/run
+Content-Type: application/json
+
+{ "conversationId": "{{group_conversation_id}}" }
+
+> {%
+    client.global.set("retention_run_id", response.body.runId);
+    client.test("admin retention run accepted", function() {
+        client.assert(response.status === 202, "expected 202, got " + response.status);
+        client.assert(!!response.body.runId, "missing runId");
+        client.assert(response.body.conversationId === client.global.get("group_conversation_id"),
+            "wrong conversationId in run");
+        client.assert(response.body.status === "ACCEPTED", "expected ACCEPTED status");
+    });
+%}
+
+### 7.6 Admin trigger for all conversations -> 202 ACCEPTED
+POST {{retentionWorkerUrl}}/admin/retention/run
+Content-Type: application/json
+
+{ }
+
+> {%
+    client.test("global admin retention run accepted", function() {
+        client.assert(response.status === 202, "expected 202, got " + response.status);
+        client.assert(!!response.body.runId, "missing runId");
+        client.assert(response.body.status === "ACCEPTED", "expected ACCEPTED status");
+    });
+%}
+
+### 7.7 Record-exempt conversation: record requests are honored by retention
+### (after 03 the 1:1 conversation's last record request was DECLINED, but the
+### conversation-level recordStatus stays REQUESTED - decline does not reset it)
+GET {{gatewayUrl}}/api/v1/conversations/{{conversation_id}}
+Authorization: Bearer {{alice_token}}
+
+> {%
+    client.test("1:1 record status visible for retention decisions", function() {
+        client.assert(response.status === 200, "expected 200, got " + response.status);
+        client.assert(response.body.recordStatus === "REQUESTED",
+            "unexpected recordStatus " + response.body.recordStatus);
+    });
+%}
+
+### 7.8 Restore the group retention policy to DEFAULT -> 200
+PATCH {{gatewayUrl}}/api/v1/conversations/{{group_conversation_id}}
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{ "retentionPolicy": { "type": "DEFAULT" } }
+
+> {%
+    client.test("DEFAULT retention policy restored", function() {
+        client.assert(response.status === 200, "expected 200, got " + response.status);
+        client.assert(response.body.retentionPolicy.type === "DEFAULT", "wrong type");
+    });
+%}

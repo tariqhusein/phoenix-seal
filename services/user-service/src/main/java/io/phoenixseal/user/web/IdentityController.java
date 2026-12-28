@@ -61,18 +61,21 @@ public class IdentityController {
           if (owner.equals(request.userId())) {
             return Mono.just(error(HttpStatus.BAD_REQUEST, "SELF_CONTACT_NOT_ALLOWED"));
           }
-          return contacts.findByUserIdAndContactUserId(owner, request.userId())
-              .<ResponseEntity<?>>flatMap(existing -> Mono.just(
-                  error(HttpStatus.CONFLICT, "CONTACT_ALREADY_EXISTS")))
-              .switchIfEmpty(settings.findById(request.userId())
-                  .defaultIfEmpty(new ContactSettings(request.userId(), false))
-                  .flatMap(targetSettings -> {
-                    String status = targetSettings.isMutualApproval() ? "PENDING" : "ACCEPTED";
-                    return contacts.save(new Contact(owner, request.userId(), status))
-                        .map(contact -> ResponseEntity.status(HttpStatus.CREATED).body(
-                            new ContactResponse(contact.getId(), contact.getContactUserId(),
-                                status, contact.getCreatedAt())));
-                  }));
+          return ensureUserExists(owner)
+              .then(ensureUserExists(request.userId()))
+              .then(contacts.findByUserIdAndContactUserId(owner, request.userId())
+                  .<ResponseEntity<?>>flatMap(existing -> Mono.just(
+                      error(HttpStatus.CONFLICT, "CONTACT_ALREADY_EXISTS")))
+                  .switchIfEmpty(settings.findById(request.userId())
+                      .defaultIfEmpty(new ContactSettings(request.userId(), false))
+                      .flatMap(targetSettings -> {
+                        String status =
+                            targetSettings.isMutualApproval() ? "PENDING" : "ACCEPTED";
+                        return contacts.save(new Contact(owner, request.userId(), status))
+                            .map(contact -> ResponseEntity.status(HttpStatus.CREATED).body(
+                                new ContactResponse(contact.getId(), contact.getContactUserId(),
+                                    status, contact.getCreatedAt())));
+                      })));
         });
   }
 
@@ -115,11 +118,15 @@ public class IdentityController {
   @PatchMapping("/me/contact-settings")
   public Mono<ResponseEntity<ContactSettingsResponse>> updateSettings(
       @RequestBody ContactSettingsRequest request) {
-    return currentUser().flatMap(owner -> {
-      ContactSettings value = new ContactSettings(owner, request.mutualApproval());
-      return settings.save(value).map(saved -> ResponseEntity.ok(
-          new ContactSettingsResponse(saved.isMutualApproval())));
-    });
+    return currentUser().flatMap(owner -> ensureUserExists(owner)
+        .then(settings.findById(owner)
+            .defaultIfEmpty(new ContactSettings(owner, false))
+            .flatMap(value -> {
+              value.setMutualApproval(request.mutualApproval());
+              value.setUpdatedAt(Instant.now());
+              return settings.save(value);
+            }))
+        .map(saved -> ResponseEntity.ok(new ContactSettingsResponse(saved.isMutualApproval()))));
   }
 
   @PostMapping("/blocks")
@@ -128,11 +135,14 @@ public class IdentityController {
       if (owner.equals(request.userId())) {
         return Mono.just(error(HttpStatus.BAD_REQUEST, "SELF_BLOCK_NOT_ALLOWED"));
       }
-      return blocks.findBlock(owner, request.userId())
-          .<ResponseEntity<?>>map(existing -> error(HttpStatus.CONFLICT, "BLOCK_ALREADY_EXISTS"))
-          .switchIfEmpty(blocks.save(new Block(owner, request.userId()))
-              .map(block -> ResponseEntity.status(HttpStatus.CREATED).body(
-                  new BlockResponse(block.getBlockedUserId(), block.getBlockedAt()))));
+      return ensureUserExists(owner)
+          .then(ensureUserExists(request.userId()))
+          .then(blocks.findBlock(owner, request.userId())
+              .<ResponseEntity<?>>map(existing -> error(HttpStatus.CONFLICT,
+                  "BLOCK_ALREADY_EXISTS"))
+              .switchIfEmpty(blocks.save(new Block(owner, request.userId()))
+                  .map(block -> ResponseEntity.status(HttpStatus.CREATED).body(
+                      new BlockResponse(block.getBlockedUserId(), block.getBlockedAt())))));
     });
   }
 
@@ -151,16 +161,39 @@ public class IdentityController {
 
   @PostMapping("/devices")
   public Mono<ResponseEntity<DeviceResponse>> registerDevice(@RequestBody DeviceRequest request) {
-    return currentUser().flatMap(owner -> {
-      UUID deviceId = request.deviceId() == null ? UUID.randomUUID() : request.deviceId();
-      Device device = new Device(deviceId, owner, request.deviceName(), request.platform());
-      device.setPushToken(request.pushToken());
-      if (request.publicKey() != null) {
-        device.setPublicKey(Base64.getDecoder().decode(request.publicKey()));
-      }
-      return devices.save(device).map(saved -> ResponseEntity.status(HttpStatus.CREATED)
-          .body(deviceResponse(saved, false)));
-    });
+    return currentUser().flatMap(owner -> ensureUserExists(owner)
+        .then(Mono.fromCallable(
+            () -> request.deviceId() == null ? UUID.randomUUID() : request.deviceId()))
+        .flatMap(deviceId -> devices.findById(deviceId)
+            // Re-registering an existing device refreshes its fields (update); a new device id
+            // inserts. Without the lookup, the assigned-id entity would always look fresh and
+            // re-registration would fail with a primary key violation.
+            .map(existing -> {
+              if (!owner.equals(existing.getUserId())) {
+                throw new IllegalStateException("device belongs to another user");
+              }
+              existing.setDeviceName(request.deviceName());
+              existing.setPlatform(request.platform());
+              existing.setPushToken(request.pushToken());
+              if (request.publicKey() != null) {
+                existing.setPublicKey(Base64.getDecoder().decode(request.publicKey()));
+              }
+              existing.setUpdatedAt(Instant.now());
+              return existing;
+            })
+            .defaultIfEmpty(new Device(deviceId, owner, request.deviceName(), request.platform()))
+            .flatMap(device -> {
+              if (device.isNew()) {
+                // Fresh devices are built here; loaded rows were already updated above.
+                device.setPushToken(request.pushToken());
+                if (request.publicKey() != null) {
+                  device.setPublicKey(Base64.getDecoder().decode(request.publicKey()));
+                }
+              }
+              return devices.save(device);
+            })
+            .map(saved -> ResponseEntity.status(HttpStatus.CREATED)
+                .body(deviceResponse(saved, false)))));
   }
 
   @GetMapping("/devices")
@@ -197,6 +230,25 @@ public class IdentityController {
     } catch (IllegalArgumentException ex) {
       return Mono.empty();
     }
+  }
+
+  /**
+   * Guarantees a {@code users} row exists for the id so inserts into tables that reference
+   * {@code users(user_id)} (devices, contacts, blocks, contact_settings) cannot violate their
+   * foreign keys. Users are created lazily on first use with the Keycloak subject as the id.
+   *
+   * @param id the user id to ensure
+   * @return a Mono completing when the row exists
+   */
+  private Mono<Void> ensureUserExists(UUID id) {
+    return users
+        .findById(id)
+        .switchIfEmpty(Mono.defer(
+            () -> users.save(new User(id, id.toString(), null))
+                .onErrorResume(
+                    org.springframework.dao.DataIntegrityViolationException.class,
+                    saved -> Mono.empty())))
+        .then();
   }
 
   private Mono<ResponseEntity<?>> updateContactStatus(UUID otherUser, String status) {

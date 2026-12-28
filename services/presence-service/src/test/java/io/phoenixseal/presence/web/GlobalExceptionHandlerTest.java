@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import io.phoenixseal.contracts.problem.Problem;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,53 +17,46 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
-import org.springframework.web.bind.support.WebExchangeBindException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.server.ResponseStatusException;
-import org.springframework.web.server.ServerWebExchange;
-import reactor.test.StepVerifier;
 
 class GlobalExceptionHandlerTest {
 
   GlobalExceptionHandler handler;
 
-  ServerWebExchange exchange;
+  HttpServletRequest request;
 
   @BeforeEach
   void setUp() {
     handler = new GlobalExceptionHandler();
-    exchange = mock(ServerWebExchange.class, RETURNS_DEEP_STUBS);
-    when(exchange.getRequest().getPath().value()).thenReturn("/api/v1/devices/abc/heartbeat");
+    request = mock(HttpServletRequest.class, RETURNS_DEEP_STUBS);
+    when(request.getRequestURI()).thenReturn("/api/v1/devices/abc/heartbeat");
   }
 
   @Test
   void validationFailureProducesBadRequestProblem() {
-    WebExchangeBindException exception = mock(WebExchangeBindException.class);
+    MethodArgumentNotValidException exception = mock(MethodArgumentNotValidException.class);
     BindingResult bindingResult = mock(BindingResult.class);
     when(exception.getBindingResult()).thenReturn(bindingResult);
     when(bindingResult.getFieldErrors())
         .thenReturn(
             List.of(new FieldError("heartbeatRequest", "ttlSeconds", "must not exceed 300")));
 
-    StepVerifier.create(handler.handleValidationException(exception, exchange))
-        .assertNext(
-            response -> assertProblem(response, HttpStatus.BAD_REQUEST, "validation-failed"))
-        .verifyComplete();
+    ResponseEntity<Problem> response =
+        handler.handleValidationException(exception, request);
+    assertProblem(response, HttpStatus.BAD_REQUEST, "validation-failed");
   }
 
   @Test
   void validationFailureFallsBackWhenNoFieldErrors() {
-    WebExchangeBindException exception = mock(WebExchangeBindException.class);
+    MethodArgumentNotValidException exception = mock(MethodArgumentNotValidException.class);
     BindingResult bindingResult = mock(BindingResult.class);
     when(exception.getBindingResult()).thenReturn(bindingResult);
     when(bindingResult.getFieldErrors()).thenReturn(List.of());
 
-    StepVerifier.create(handler.handleValidationException(exception, exchange))
-        .assertNext(
-            response -> {
-              assertProblem(response, HttpStatus.BAD_REQUEST, "validation-failed");
-              assertThat(response.getBody().getDetail()).isEqualTo("Validation failed");
-            })
-        .verifyComplete();
+    ResponseEntity<Problem> response = handler.handleValidationException(exception, request);
+    assertProblem(response, HttpStatus.BAD_REQUEST, "validation-failed");
+    assertThat(response.getBody().getDetail()).isEqualTo("Validation failed");
   }
 
   @Test
@@ -70,22 +64,17 @@ class GlobalExceptionHandlerTest {
     ResponseStatusException exception =
         new ResponseStatusException(HttpStatus.NOT_FOUND, "no such presence");
 
-    StepVerifier.create(handler.handleResponseStatusException(exception, exchange))
-        .assertNext(
-            response -> {
-              assertProblem(response, HttpStatus.NOT_FOUND, "error");
-              assertThat(response.getBody().getDetail()).isEqualTo("no such presence");
-            })
-        .verifyComplete();
+    ResponseEntity<Problem> response = handler.handleResponseStatusException(exception, request);
+    assertProblem(response, HttpStatus.NOT_FOUND, "error");
+    assertThat(response.getBody().getDetail()).isEqualTo("no such presence");
   }
 
   @Test
   void unresolvableStatusCodeFallsBackToInternalServerError() {
     ResponseStatusException exception = new ResponseStatusException(HttpStatusCode.valueOf(599));
 
-    StepVerifier.create(handler.handleResponseStatusException(exception, exchange))
-        .assertNext(response -> assertProblem(response, HttpStatus.INTERNAL_SERVER_ERROR, "error"))
-        .verifyComplete();
+    ResponseEntity<Problem> response = handler.handleResponseStatusException(exception, request);
+    assertProblem(response, HttpStatus.INTERNAL_SERVER_ERROR, "error");
   }
 
   @Test
@@ -93,24 +82,18 @@ class GlobalExceptionHandlerTest {
     DataAccessResourceFailureException exception =
         new DataAccessResourceFailureException("connection refused");
 
-    StepVerifier.create(handler.handleDataAccessException(exception, exchange))
-        .assertNext(
-            response -> {
-              assertProblem(response, HttpStatus.SERVICE_UNAVAILABLE, "service-unavailable");
-              assertThat(response.getBody().getDetail()).isEqualTo("The database is unavailable");
-            })
-        .verifyComplete();
+    ResponseEntity<Problem> response = handler.handleDataAccessException(exception, request);
+    assertProblem(response, HttpStatus.SERVICE_UNAVAILABLE, "service-unavailable");
+    assertThat(response.getBody().getDetail()).isEqualTo("The database is unavailable");
   }
 
   @Test
   void unexpectedExceptionProducesInternalError() {
-    StepVerifier.create(handler.handleGenericException(new IllegalStateException("boom"), exchange))
-        .assertNext(
-            response -> {
-              assertProblem(response, HttpStatus.INTERNAL_SERVER_ERROR, "internal-error");
-              assertThat(response.getBody().getDetail()).isEqualTo("Internal error");
-            })
-        .verifyComplete();
+    ResponseEntity<Problem> response =
+        handler.handleGenericException(new IllegalStateException("boom"), request);
+
+    assertProblem(response, HttpStatus.INTERNAL_SERVER_ERROR, "internal-error");
+    assertThat(response.getBody().getDetail()).isEqualTo("Internal error");
   }
 
   private void assertProblem(

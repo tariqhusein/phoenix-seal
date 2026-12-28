@@ -21,7 +21,9 @@ import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
+import lombok.ToString;
 
 /**
  * Conversation entity representing a 1:1 or group conversation.
@@ -51,7 +53,7 @@ public class Conversation {
   @Column(name = "participant_limit", nullable = false)
   private int participantLimit;
 
-  @Column(name = "retention_policy", nullable = false, columnDefinition = "JSONB")
+  @Column(name = "retention_policy", nullable = false, columnDefinition = "TEXT")
   @Convert(converter = RetentionPolicyConverter.class)
   private RetentionPolicy retentionPolicy;
 
@@ -74,6 +76,8 @@ public class Conversation {
 
   @OneToMany(mappedBy = "conversation", cascade = CascadeType.ALL, orphanRemoval = true)
   @Builder.Default
+  @ToString.Exclude
+  @EqualsAndHashCode.Exclude
   private List<Membership> memberships = new ArrayList<>();
 
   @PrePersist

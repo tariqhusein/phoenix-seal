@@ -6,6 +6,7 @@ import static org.mockito.Mockito.when;
 
 import io.phoenixseal.presence.client.UserServiceClient;
 import io.phoenixseal.presence.client.dto.ContactStatus;
+import io.phoenixseal.presence.model.DeviceHeartbeat;
 import io.phoenixseal.presence.model.UserPresenceState;
 import io.phoenixseal.presence.repository.DeviceHeartbeatRepository;
 import io.phoenixseal.presence.repository.UserPresenceStateRepository;
@@ -46,10 +47,13 @@ class PresenceQueryServiceTest {
     queryService =
         new PresenceQueryService(presenceStateRepository, heartbeatRepository, userServiceClient);
 
-    // Lenient stub for findMaxReceivedAtByUserId to avoid UnnecessaryStubbing
+    // Lenient stub for findLatestByUserId to avoid UnnecessaryStubbing
     lenient()
-        .when(heartbeatRepository.findMaxReceivedAtByUserId(any(UUID.class)))
-        .thenReturn(Mono.just(now.minusSeconds(50)));
+        .when(heartbeatRepository.findLatestByUserId(any(UUID.class)))
+        .thenReturn(
+            Mono.just(
+                new DeviceHeartbeat(
+                    UUID.randomUUID(), UUID.randomUUID(), now.minusSeconds(50), 30)));
   }
 
   @Test
@@ -74,8 +78,8 @@ class PresenceQueryServiceTest {
     UserPresenceState state = new UserPresenceState(contactId, "OFFLINE", now.minusSeconds(100));
     when(presenceStateRepository.findByUserId(contactId)).thenReturn(Mono.just(state));
 
-    when(heartbeatRepository.findMaxReceivedAtByUserId(contactId))
-        .thenReturn(Mono.just(now.minusSeconds(50)));
+    when(heartbeatRepository.findLatestByUserId(contactId))
+        .thenReturn(Mono.just(new DeviceHeartbeat(contactId, contactId, now.minusSeconds(50), 30)));
 
     StepVerifier.create(queryService.getUserPresence(contactId, requesterUserId))
         .expectNextMatches(
@@ -125,7 +129,7 @@ class PresenceQueryServiceTest {
     when(presenceStateRepository.findByUserId(contact2))
         .thenReturn(Mono.just(new UserPresenceState(contact2, "OFFLINE", now.minusSeconds(100))));
 
-    // findMaxReceivedAtByUserId is already stubbed leniently in setUp
+    // findLatestByUserId is already stubbed leniently in setUp
 
     StepVerifier.create(queryService.getContactsPresence(requesterUserId, 0, 50))
         .expectNextMatches(

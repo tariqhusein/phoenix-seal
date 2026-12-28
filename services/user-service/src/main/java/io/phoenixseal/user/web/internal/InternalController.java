@@ -1,8 +1,11 @@
 package io.phoenixseal.user.web.internal;
 
 import io.phoenixseal.user.model.Contact;
+import io.phoenixseal.user.repository.BlockRepository;
 import io.phoenixseal.user.repository.ContactRepository;
+import io.phoenixseal.user.repository.ContactSettingsRepository;
 import io.phoenixseal.user.repository.DeviceRepository;
+import io.phoenixseal.user.repository.UserRepository;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -18,6 +21,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Mono;
 
@@ -32,17 +36,30 @@ public class InternalController {
 
   private final DeviceRepository deviceRepository;
   private final ContactRepository contactRepository;
+  private final ContactSettingsRepository contactSettingsRepository;
+  private final BlockRepository blockRepository;
+  private final UserRepository userRepository;
 
   /**
    * Creates the internal controller.
    *
    * @param deviceRepository repository for devices
    * @param contactRepository repository for contacts
+   * @param contactSettingsRepository repository for contact approval settings
+   * @param blockRepository repository for blocks
+   * @param userRepository repository for users
    */
   public InternalController(
-      DeviceRepository deviceRepository, ContactRepository contactRepository) {
+      DeviceRepository deviceRepository,
+      ContactRepository contactRepository,
+      ContactSettingsRepository contactSettingsRepository,
+      BlockRepository blockRepository,
+      UserRepository userRepository) {
     this.deviceRepository = deviceRepository;
     this.contactRepository = contactRepository;
+    this.contactSettingsRepository = contactSettingsRepository;
+    this.blockRepository = blockRepository;
+    this.userRepository = userRepository;
   }
 
   /**
@@ -114,11 +131,72 @@ public class InternalController {
       @Parameter(description = "Internal requester user ID") @RequestHeader("X-Internal-Requester")
           String requesterUserId) {
     UUID requesterId = UUID.fromString(requesterUserId);
-    return contactRepository
-        .getContactStatus(requesterId, targetUserId)
-        .map(status -> new ContactStatusResponse(status))
-        .map(ResponseEntity::ok)
-        .defaultIfEmpty(ResponseEntity.ok(new ContactStatusResponse("NOT_FOUND")));
+    Mono<Boolean> blockedEitherWay =
+        blockRepository
+            .findBlock(requesterId, targetUserId)
+            .hasElement()
+            .flatMap(
+                requesterBlocked ->
+                    requesterBlocked
+                        ? Mono.just(true)
+                        : blockRepository.findBlock(targetUserId, requesterId).hasElement());
+    return blockedEitherWay
+        .flatMap(
+            blocked -> {
+              if (blocked) {
+                return Mono.just(new ContactStatusResponse("BLOCKED", false));
+              }
+              return contactRepository
+                  .getContactStatus(requesterId, targetUserId)
+                  .flatMap(
+                      status ->
+                          contactSettingsRepository
+                              .findById(targetUserId)
+                              .map(
+                                  settings ->
+                                      new ContactStatusResponse(
+                                          status, settings.isMutualApproval()))
+                              .defaultIfEmpty(new ContactStatusResponse(status, false)))
+                  .defaultIfEmpty(new ContactStatusResponse("NOT_FOUND", false));
+            })
+        .map(ResponseEntity::ok);
+  }
+
+  /**
+   * Checks whether one user has blocked another. Used by conversation-service when validating
+   * conversation creation and participant changes.
+   *
+   * @param blockedUserId the user who may have been blocked
+   * @param blockerUserId the user whose block list is checked
+   * @return whether a block exists
+   */
+  @GetMapping(value = "/blocks/status", produces = MediaType.APPLICATION_JSON_VALUE)
+  public Mono<ResponseEntity<BlockCheckResponse>> checkBlock(
+      @RequestParam("blockedUserId") UUID blockedUserId,
+      @RequestParam("blockerUserId") UUID blockerUserId) {
+    return blockRepository
+        .findBlock(blockerUserId, blockedUserId)
+        .map(block -> ResponseEntity.ok(new BlockCheckResponse(true)))
+        .defaultIfEmpty(ResponseEntity.ok(new BlockCheckResponse(false)));
+  }
+
+  /**
+   * Gets a user's profile for display purposes. Used by conversation-service to resolve display
+   * names and avatars for conversation participants.
+   *
+   * @param userId the target user ID
+   * @return profile data, or 404 when the user has not been created yet
+   */
+  @GetMapping(value = "/users/{userId}/profile", produces = MediaType.APPLICATION_JSON_VALUE)
+  public Mono<ResponseEntity<UserProfileResponse>> getUserProfile(@PathVariable UUID userId) {
+    return userRepository
+        .findById(userId)
+        .map(
+            user ->
+                ResponseEntity.ok(
+                    new UserProfileResponse(
+                        user.getUserId(), user.getDisplayName(), user.getAvatarUrl())))
+        .defaultIfEmpty(ResponseEntity.notFound().build());
   }
 
   /**
@@ -158,7 +236,13 @@ public class InternalController {
   public record DeviceInfo(UUID deviceId, UUID userId) {}
 
   /** Contact status response for internal endpoint. */
-  public record ContactStatusResponse(String status) {}
+  public record ContactStatusResponse(String status, boolean mutualApproval) {}
+
+  /** Block check response for internal endpoint. */
+  public record BlockCheckResponse(boolean blocked) {}
+
+  /** User profile response for internal endpoint. */
+  public record UserProfileResponse(UUID userId, String displayName, String avatarUrl) {}
 
   /** Contacts list response for internal endpoint. */
   public record ContactsListResponse(List<UUID> contactUserIds) {}

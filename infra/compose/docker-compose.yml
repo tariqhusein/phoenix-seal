@@ -47,22 +47,25 @@ services:
       - --node-id=0
       - --check=false
       - --kafka-addr=PLAINTEXT://0.0.0.0:29092,OUTSIDE://0.0.0.0:9092
-      - --advertise-kafka-addr=PLAINTEXT://redpanda:29092,OUTSIDE://localhost:${REDPANDA_KAFKA_PORT:-9092}
+      - --advertise-kafka-addr=PLAINTEXT://redpanda:29092,OUTSIDE://127.0.0.1:${REDPANDA_KAFKA_PORT:-9092}
       - --pandaproxy-addr=0.0.0.0:8082
-      - --advertise-pandaproxy-addr=localhost:${REDPANDA_PROXY_PORT:-8082}
+      - --advertise-pandaproxy-addr=localhost:${REDPANDA_PROXY_PORT:-18082}
     ports:
       - "${REDPANDA_KAFKA_PORT:-9092}:9092"
-      - "${REDPANDA_PROXY_PORT:-8082}:8082"
+      - "${REDPANDA_PROXY_PORT:-18082}:8082"
       - "${REDPANDA_ADMIN_PORT:-9644}:9644"
     volumes:
       - redpanda_data:/var/lib/redpanda/data
     healthcheck:
-      test: ["CMD-SHELL", "rpk cluster health --brokers=localhost:9092 || exit 1"]
+      test: ["CMD-SHELL", "rpk cluster health || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 20
 
   redpanda-console:
+    # Optional UI: docker compose --profile console up -d
+    # Kept out of the default stack because its registry can rate-limit anonymous pulls.
+    profiles: ["console"]
     image: docker.redpanda.com/redpandadata/console:v2.8.4
     container_name: phoenixseal-redpanda-console
     depends_on:
@@ -78,8 +81,8 @@ services:
     container_name: phoenixseal-keycloak
     command: ["start-dev", "--http-port=8080", "--import-realm"]
     environment:
-      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
-      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://postgres:5432/${KEYCLOAK_DB:-keycloak}
       KC_DB_USERNAME: ${POSTGRES_USER:-phoenixseal}
@@ -93,13 +96,17 @@ services:
     volumes:
       - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
     healthcheck:
-      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080; echo -e 'GET /health/ready HTTP/1.1\r\nhost: localhost\r\nConnection: close\r\n\r\n' >&3; grep -q '200' <&3"]
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000; echo -e 'GET /health/ready HTTP/1.1\r\nhost: localhost\r\nConnection: close\r\n\r\n' >&3; grep -q '200' <&3"]
       interval: 10s
       timeout: 5s
       retries: 30
 
   minio:
-    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    # The upstream minio/minio images were withdrawn in 2026. Chainguard publishes a
+    # maintained MinIO-compatible image from its fork; it is distroless, so there is no curl
+    # or shell available for a healthcheck. Media-service retries bucket provisioning until
+    # the API is ready.
+    image: cgr.dev/chainguard/minio:latest
     container_name: phoenixseal-minio
     command: ["server", "/data", "--console-address", ":9001"]
     environment:
@@ -110,16 +117,13 @@ services:
       - "${MINIO_CONSOLE_PORT:-9001}:9001"
     volumes:
       - minio_data:/data
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
 
   user-service:
     build:
       context: ../../
       dockerfile: services/user-service/Dockerfile
+      args:
+        MAVEN_CENTRAL_MIRROR: ${MAVEN_CENTRAL_MIRROR:-}
     container_name: phoenixseal-user-service
     environment:
       SPRING_PROFILES_ACTIVE: docker
@@ -132,7 +136,29 @@ services:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8082/actuator/health"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8082/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  key-service:
+    build:
+      context: ../../
+      dockerfile: services/key-service/Dockerfile
+      args:
+        MAVEN_CENTRAL_MIRROR: ${MAVEN_CENTRAL_MIRROR:-}
+    container_name: phoenixseal-key-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/phoenixseal_key
+      POSTGRES_USER: ${POSTGRES_USER:-phoenixseal}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-phoenixseal}
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8081/actuator/health"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -141,6 +167,8 @@ services:
     build:
       context: ../../
       dockerfile: services/presence-service/Dockerfile
+      args:
+        MAVEN_CENTRAL_MIRROR: ${MAVEN_CENTRAL_MIRROR:-}
     container_name: phoenixseal-presence-service
     environment:
       SPRING_PROFILES_ACTIVE: docker
@@ -163,7 +191,7 @@ services:
       user-service:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8083/actuator/health"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8083/actuator/health"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -172,6 +200,8 @@ services:
     build:
       context: ../../
       dockerfile: services/conversation-service/Dockerfile
+      args:
+        MAVEN_CENTRAL_MIRROR: ${MAVEN_CENTRAL_MIRROR:-}
     container_name: phoenixseal-conversation-service
     environment:
       SPRING_PROFILES_ACTIVE: docker
@@ -190,7 +220,7 @@ services:
       user-service:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8085/actuator/health"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8085/actuator/health"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -199,6 +229,8 @@ services:
     build:
       context: ../../
       dockerfile: services/message-service/Dockerfile
+      args:
+        MAVEN_CENTRAL_MIRROR: ${MAVEN_CENTRAL_MIRROR:-}
     container_name: phoenixseal-message-service
     environment:
       SPRING_PROFILES_ACTIVE: docker
@@ -218,9 +250,9 @@ services:
       user-service:
         condition: service_healthy
       media-service:
-        condition: service_started
+        condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8084/actuator/health"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8084/actuator/health"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -229,6 +261,8 @@ services:
     build:
       context: ../../
       dockerfile: services/media-service/Dockerfile
+      args:
+        MAVEN_CENTRAL_MIRROR: ${MAVEN_CENTRAL_MIRROR:-}
     container_name: phoenixseal-media-service
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/phoenixseal_media
@@ -249,7 +283,7 @@ services:
       minio:
         condition: service_started
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8090/actuator/health"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8090/actuator/health"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -258,6 +292,8 @@ services:
     build:
       context: ../../
       dockerfile: services/retention-worker/Dockerfile
+      args:
+        MAVEN_CENTRAL_MIRROR: ${MAVEN_CENTRAL_MIRROR:-}
     container_name: phoenixseal-retention-worker
     environment:
       SPRING_PROFILES_ACTIVE: docker
@@ -267,27 +303,39 @@ services:
     depends_on:
       message-service:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8087/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
   gateway:
     build:
       context: ../../
       dockerfile: services/gateway/Dockerfile
+      args:
+        MAVEN_CENTRAL_MIRROR: ${MAVEN_CENTRAL_MIRROR:-}
     container_name: phoenixseal-gateway
     environment:
       SPRING_PROFILES_ACTIVE: docker
       PHOENIXSEAL_USER_SERVICE_URI: http://user-service:8082
+      PHOENIXSEAL_KEY_SERVICE_URI: http://key-service:8081
       PHOENIXSEAL_CONVERSATION_SERVICE_URI: http://conversation-service:8085
+      PHOENIXSEAL_MESSAGE_SERVICE_URI: http://message-service:8084
       PHOENIXSEAL_PRESENCE_SERVICE_URI: http://presence-service:8083
       PHOENIXSEAL_MEDIA_SERVICE_URI: http://media-service:8090
       PHOENIXSEAL_KAFKA_BOOTSTRAP_SERVERS: redpanda:29092
       PHOENIXSEAL_KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/phoenixseal/protocol/openid-connect/certs
-      PHOENIXSEAL_KEYCLOAK_ISSUER_URI: http://keycloak:8080/realms/phoenixseal
+      # Tokens are issued by Keycloak on localhost:8088, so their iss claim must match that URL.
+      PHOENIXSEAL_KEYCLOAK_ISSUER_URI: http://localhost:8088/realms/phoenixseal
     ports:
       - "8080:8080"
     depends_on:
       keycloak:
         condition: service_healthy
       user-service:
+        condition: service_healthy
+      key-service:
         condition: service_healthy
       conversation-service:
         condition: service_healthy
@@ -296,11 +344,11 @@ services:
       presence-service:
         condition: service_healthy
       media-service:
-        condition: service_started
+        condition: service_healthy
       redpanda:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/actuator/health"]
       interval: 10s
       timeout: 5s
       retries: 10

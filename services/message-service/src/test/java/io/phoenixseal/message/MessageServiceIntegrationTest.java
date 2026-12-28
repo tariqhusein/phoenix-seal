@@ -37,9 +37,7 @@ import javax.crypto.spec.SecretKeySpec;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
-import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.StringDeserializer;
-import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -50,13 +48,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.kafka.core.ProducerFactory;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -130,16 +125,17 @@ class MessageServiceIntegrationTest {
       // Wait for PostgreSQL to accept connections
       waitForPostgres(hostPort);
 
-      // Start Redpanda with fixed port 9092 for Kafka API
+      // Start Redpanda on fixed host port 29092 (distinct from the local compose stack's 9092
+      // and FanoutRestartRecoveryTest's 19092)
       runPodman(
           "run",
           "-d",
           "--name",
           REDPANDA_CONTAINER_NAME,
           "-p",
-          "9092:9092",
+          "29092:9092",
           "-p",
-          "9644:9644",
+          "29644:9644",
           REDPANDA_IMAGE,
           "redpanda",
           "start",
@@ -150,11 +146,11 @@ class MessageServiceIntegrationTest {
           "--node-id=0",
           "--check=false",
           "--kafka-addr=PLAINTEXT://0.0.0.0:29092,OUTSIDE://0.0.0.0:9092",
-          "--advertise-kafka-addr=PLAINTEXT://redpanda:29092,OUTSIDE://localhost:9092");
+          "--advertise-kafka-addr=PLAINTEXT://redpanda:29092,OUTSIDE://localhost:29092");
 
       // Wait for Redpanda to accept connections
       waitForRedpanda();
-      kafkaBootstrapServers = "localhost:9092";
+      kafkaBootstrapServers = "localhost:29092";
 
     } catch (Exception e) {
       throw new IllegalStateException("Failed to start containers", e);
@@ -178,7 +174,7 @@ class MessageServiceIntegrationTest {
   private static void waitForRedpanda() throws Exception {
     for (int i = 0; i < 60; i++) {
       try (java.net.Socket socket = new java.net.Socket()) {
-        socket.connect(new java.net.InetSocketAddress("localhost", 9092), 1000);
+        socket.connect(new java.net.InetSocketAddress("localhost", 29092), 1000);
         return;
       } catch (IOException ignored) {
         // Redpanda not yet accepting connections; retry below
@@ -242,27 +238,9 @@ class MessageServiceIntegrationTest {
 
   @TestConfiguration
   static class TestConfig {
-
-    @Bean
-    ObjectMapper objectMapper() {
-      return new ObjectMapper();
-    }
-
-    @Bean
-    ProducerFactory<String, String> producerFactory() {
-      Map<String, Object> props = new HashMap<>();
-      props.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, kafkaBootstrapServers);
-      props.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
-      props.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
-      props.put(ProducerConfig.ACKS_CONFIG, "all");
-      props.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
-      return new DefaultKafkaProducerFactory<>(props);
-    }
-
-    @Bean
-    KafkaTemplate<String, String> kafkaTemplate(ProducerFactory<String, String> producerFactory) {
-      return new KafkaTemplate<>(producerFactory);
-    }
+    // ProducerFactory/KafkaTemplate and ObjectMapper now come from the production
+    // KafkaConfig and CommonAutoConfiguration; the test only sets
+    // spring.kafka.bootstrap-servers via @DynamicPropertySource.
   }
 
   @DynamicPropertySource

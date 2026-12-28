@@ -1,0 +1,670 @@
+### ============================================================================
+### PhoenixSeal local E2E: 03 - Conversation service through the gateway
+### 1:1 and group creation, listing, metadata/retention policies, participants,
+### record requests, and security/validation negatives.
+###
+### Sets global variables used by 04-messages.http and 05-media.http:
+###   conversation_id, group_conversation_id, temp_group_id, record_request_id
+###
+### Prerequisites: 00-health-and-auth.http, 01-user.http.
+### ============================================================================
+
+### Cleanup block state for alice->charlie (idempotent)
+DELETE {{gatewayUrl}}/api/v1/blocks/{{charlieId}}
+Authorization: Bearer {{alice_token}}
+
+> {%
+    client.test("cleanup alice->charlie block", function() {
+        client.assert(response.status === 204, "expected 204, got " + response.status);
+    });
+%}
+
+### Cleanup contact alice->charlie (idempotent)
+DELETE {{gatewayUrl}}/api/v1/contacts/{{charlieId}}
+Authorization: Bearer {{alice_token}}
+
+> {%
+    client.test("cleanup alice->charlie contact", function() {
+        client.assert(response.status === 204, "expected 204, got " + response.status);
+    });
+%}
+
+### 3.1 Alice creates a 1:1 conversation with Bob -> 201
+# @name createOneToOne
+POST {{gatewayUrl}}/api/v1/conversations
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{
+  "type": "ONE_TO_ONE",
+  "participants": ["{{bobId}}"]
+}
+
+> {%
+    client.global.set("conversation_id", response.body.conversationId);
+    client.test("1:1 conversation created", function() {
+        client.assert(response.status === 201, "expected 201, got " + response.status);
+        client.assert(response.body.type === "ONE_TO_ONE", "unexpected type " + response.body.type);
+        client.assert(response.body.participants.length === 2, "expected 2 participants");
+        client.assert(!!response.body.conversationId, "missing conversationId");
+    });
+%}
+
+### 3.2 Alice creates a named group with Bob and Charlie -> 201
+# @name createGroup
+POST {{gatewayUrl}}/api/v1/conversations
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{
+  "type": "GROUP",
+  "participants": ["{{bobId}}", "{{charlieId}}"],
+  "name": "Demo Group",
+  "description": "Local end-to-end demo group"
+}
+
+> {%
+    client.global.set("group_conversation_id", response.body.conversationId);
+    client.test("group conversation created", function() {
+        client.assert(response.status === 201, "expected 201, got " + response.status);
+        client.assert(response.body.type === "GROUP", "unexpected type");
+        client.assert(response.body.name === "Demo Group", "unexpected name");
+        client.assert(response.body.participants.length === 3, "expected 3 participants");
+    });
+%}
+
+### 3.3 Alice creates a temporary group with Bob (used for participant lifecycle)
+# @name createTempGroup
+POST {{gatewayUrl}}/api/v1/conversations
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{
+  "type": "GROUP",
+  "participants": ["{{bobId}}"],
+  "name": "Temp Group"
+}
+
+> {%
+    client.global.set("temp_group_id", response.body.conversationId);
+    client.test("temp group created", function() {
+        client.assert(response.status === 201, "expected 201, got " + response.status);
+        client.assert(response.body.participants.length === 2, "expected 2 participants");
+    });
+%}
+
+### 3.4 Alice fetches the 1:1 conversation
+GET {{gatewayUrl}}/api/v1/conversations/{{conversation_id}}
+Authorization: Bearer {{alice_token}}
+
+> {%
+    client.test("alice reads 1:1 conversation", function() {
+        client.assert(response.status === 200, "expected 200, got " + response.status);
+        client.assert(response.body.conversationId === client.global.get("conversation_id"),
+            "wrong conversationId");
+    });
+%}
+
+### 3.5 Bob (participant) fetches the 1:1 conversation
+GET {{gatewayUrl}}/api/v1/conversations/{{conversation_id}}
+Authorization: Bearer {{bob_token}}
+
+> {%
+    client.test("bob reads 1:1 conversation", function() {
+        client.assert(response.status === 200, "expected 200, got " + response.status);
+    });
+%}
+
+### 3.6 Charlie (non-participant) cannot see the 1:1 conversation -> 404
+GET {{gatewayUrl}}/api/v1/conversations/{{conversation_id}}
+Authorization: Bearer {{charlie_token}}
+
+> {%
+    client.test("non-participant gets 404 (no existence leak)", function() {
+        client.assert(response.status === 404, "expected 404, got " + response.status);
+        client.assert(response.body.code === "NOT_PARTICIPANT" || response.body.code === "CONVERSATION_NOT_FOUND",
+            "unexpected code " + response.body.code);
+    });
+%}
+
+### 3.7 Alice lists her conversations
+GET {{gatewayUrl}}/api/v1/conversations?limit=20
+Authorization: Bearer {{alice_token}}
+
+> {%
+    client.test("conversation list contains created conversations", function() {
+        client.assert(response.status === 200, "expected 200, got " + response.status);
+        client.assert(Array.isArray(response.body.conversations), "conversations not an array");
+        var one = response.body.conversations.some(function(c) {
+            return c.conversationId === client.global.get("conversation_id");
+        });
+        var group = response.body.conversations.some(function(c) {
+            return c.conversationId === client.global.get("group_conversation_id");
+        });
+        client.assert(one, "1:1 conversation missing from list");
+        client.assert(group, "group conversation missing from list");
+    });
+%}
+
+### 3.8 Alice updates 1:1 description
+PATCH {{gatewayUrl}}/api/v1/conversations/{{conversation_id}}
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{ "description": "Alice and Bob local DM" }
+
+> {%
+    client.test("1:1 description updated", function() {
+        client.assert(response.status === 200, "expected 200, got " + response.status);
+        client.assert(response.body.description === "Alice and Bob local DM", "description not updated");
+    });
+%}
+
+### 3.9 Alice updates group metadata and sets MESSAGE_COUNT retention policy
+PATCH {{gatewayUrl}}/api/v1/conversations/{{group_conversation_id}}
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{
+  "name": "Demo Group Updated",
+  "retentionPolicy": { "type": "MESSAGE_COUNT", "maxMessages": 100 }
+}
+
+> {%
+    client.test("group metadata and MESSAGE_COUNT policy updated", function() {
+        client.assert(response.status === 200, "expected 200, got " + response.status);
+        client.assert(response.body.name === "Demo Group Updated", "name not updated");
+        client.assert(response.body.retentionPolicy.type === "MESSAGE_COUNT", "wrong retention type");
+        client.assert(response.body.retentionPolicy.maxMessages === 100, "wrong maxMessages");
+    });
+%}
+
+### 3.10 Alice switches group retention to TIME_BASED
+PATCH {{gatewayUrl}}/api/v1/conversations/{{group_conversation_id}}
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{
+  "retentionPolicy": { "type": "TIME_BASED", "ttlDays": 7 }
+}
+
+> {%
+    client.test("TIME_BASED retention policy set", function() {
+        client.assert(response.status === 200, "expected 200, got " + response.status);
+        client.assert(response.body.retentionPolicy.type === "TIME_BASED", "wrong retention type");
+        client.assert(response.body.retentionPolicy.ttlDays === 7, "wrong ttlDays");
+    });
+%}
+
+### 3.11 Alice switches group retention back to DEFAULT
+PATCH {{gatewayUrl}}/api/v1/conversations/{{group_conversation_id}}
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{
+  "retentionPolicy": { "type": "DEFAULT" }
+}
+
+> {%
+    client.test("DEFAULT retention policy restored", function() {
+        client.assert(response.status === 200, "expected 200, got " + response.status);
+        client.assert(response.body.retentionPolicy.type === "DEFAULT", "wrong retention type");
+    });
+%}
+
+### 3.12 Invalid MESSAGE_COUNT (maxMessages below 100) is rejected
+PATCH {{gatewayUrl}}/api/v1/conversations/{{group_conversation_id}}
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{
+  "retentionPolicy": { "type": "MESSAGE_COUNT", "maxMessages": 50 }
+}
+
+> {%
+    client.test("maxMessages too low is 400", function() {
+        client.assert(response.status === 400, "expected 400, got " + response.status);
+    });
+%}
+
+### 3.13 Invalid TIME_BASED (ttlDays below 1) is rejected
+PATCH {{gatewayUrl}}/api/v1/conversations/{{group_conversation_id}}
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{
+  "retentionPolicy": { "type": "TIME_BASED", "ttlDays": 0 }
+}
+
+> {%
+    client.test("ttlDays too low is 400", function() {
+        client.assert(response.status === 400, "expected 400, got " + response.status);
+    });
+%}
+
+### 3.14 Bob (non-admin) cannot rename the group -> 403
+PATCH {{gatewayUrl}}/api/v1/conversations/{{group_conversation_id}}
+Authorization: Bearer {{bob_token}}
+Content-Type: application/json
+
+{ "name": "Bob's Group" }
+
+> {%
+    client.test("non-admin group patch is 403", function() {
+        client.assert(response.status === 403, "expected 403, got " + response.status);
+        client.assert(response.body.code === "NOT_ADMIN", "unexpected code " + response.body.code);
+    });
+%}
+
+### 3.15 Bob (non-admin) cannot add a participant -> 403
+POST {{gatewayUrl}}/api/v1/conversations/{{temp_group_id}}/participants
+Authorization: Bearer {{bob_token}}
+Content-Type: application/json
+
+{ "userId": "{{charlieId}}" }
+
+> {%
+    client.test("non-admin add participant is 403", function() {
+        client.assert(response.status === 403, "expected 403, got " + response.status);
+        client.assert(response.body.code === "NOT_ADMIN", "unexpected code " + response.body.code);
+    });
+%}
+
+### 3.16 Alice (group admin) adds Charlie -> 200
+POST {{gatewayUrl}}/api/v1/conversations/{{temp_group_id}}/participants
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{ "userId": "{{charlieId}}" }
+
+> {%
+    client.test("admin adds charlie", function() {
+        client.assert(response.status === 200, "expected 200, got " + response.status);
+        client.assert(response.body.participants.length === 3, "expected 3 participants");
+    });
+%}
+
+### 3.17 Adding an existing participant is rejected -> 400
+POST {{gatewayUrl}}/api/v1/conversations/{{temp_group_id}}/participants
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{ "userId": "{{charlieId}}" }
+
+> {%
+    client.test("duplicate participant is 400", function() {
+        client.assert(response.status === 400, "expected 400, got " + response.status);
+        client.assert(response.body.code === "INVALID_ARGUMENT", "unexpected code " + response.body.code);
+    });
+%}
+
+### 3.18 Alice removes Charlie from the temp group -> 204
+DELETE {{gatewayUrl}}/api/v1/conversations/{{temp_group_id}}/participants/{{charlieId}}
+Authorization: Bearer {{alice_token}}
+
+> {%
+    client.test("admin removes charlie", function() {
+        client.assert(response.status === 204, "expected 204, got " + response.status);
+    });
+%}
+
+### 3.19 Removing self via the admin endpoint is rejected -> 400
+DELETE {{gatewayUrl}}/api/v1/conversations/{{temp_group_id}}/participants/{{aliceId}}
+Authorization: Bearer {{alice_token}}
+
+> {%
+    client.test("cannot remove self", function() {
+        client.assert(response.status === 400, "expected 400, got " + response.status);
+        client.assert(response.body.code === "CANNOT_REMOVE_SELF", "unexpected code " + response.body.code);
+    });
+%}
+
+### 3.20 Bob leaves the temp group -> 204
+DELETE {{gatewayUrl}}/api/v1/conversations/{{temp_group_id}}/participants/me
+Authorization: Bearer {{bob_token}}
+
+> {%
+    client.test("bob leaves temp group", function() {
+        client.assert(response.status === 204, "expected 204, got " + response.status);
+    });
+%}
+
+### 3.21 Bob can no longer read the temp group after leaving -> 404
+GET {{gatewayUrl}}/api/v1/conversations/{{temp_group_id}}
+Authorization: Bearer {{bob_token}}
+
+> {%
+    client.test("left participant sees 404", function() {
+        client.assert(response.status === 404, "expected 404, got " + response.status);
+    });
+%}
+
+### 3.22 Alice requests a record exemption on the 1:1 conversation -> 201
+# @name requestRecord
+POST {{gatewayUrl}}/api/v1/conversations/{{conversation_id}}/record-request
+Authorization: Bearer {{alice_token}}
+
+> {%
+    client.global.set("record_request_id", response.body.requestId);
+    client.test("record request created", function() {
+        client.assert(response.status === 201, "expected 201, got " + response.status);
+        client.assert(response.body.status === "REQUESTED", "expected REQUESTED");
+        client.assert(!!response.body.requestId, "missing requestId");
+    });
+%}
+
+### 3.23 Alice cannot approve her own record request -> 403
+POST {{gatewayUrl}}/api/v1/conversations/{{conversation_id}}/record-request/{{record_request_id}}/approve
+Authorization: Bearer {{alice_token}}
+
+> {%
+    client.test("self approval forbidden", function() {
+        client.assert(response.status === 403, "expected 403, got " + response.status);
+        client.assert(response.body.code === "CANNOT_APPROVE_OWN_REQUEST", "unexpected code " + response.body.code);
+    });
+%}
+
+### 3.24 Bob approves the record request -> 204
+POST {{gatewayUrl}}/api/v1/conversations/{{conversation_id}}/record-request/{{record_request_id}}/approve
+Authorization: Bearer {{bob_token}}
+
+> {%
+    client.test("bob approves record request", function() {
+        client.assert(response.status === 204, "expected 204, got " + response.status);
+    });
+%}
+
+### 3.25 Conversation record status is APPROVED
+GET {{gatewayUrl}}/api/v1/conversations/{{conversation_id}}
+Authorization: Bearer {{alice_token}}
+
+> {%
+    client.test("conversation recordStatus APPROVED", function() {
+        client.assert(response.status === 200, "expected 200, got " + response.status);
+        client.assert(response.body.recordStatus === "APPROVED",
+            "expected APPROVED, got " + response.body.recordStatus);
+    });
+%}
+
+### 3.26 A second record request while approved is rejected -> 409
+POST {{gatewayUrl}}/api/v1/conversations/{{conversation_id}}/record-request
+Authorization: Bearer {{alice_token}}
+
+> {%
+    client.test("duplicate record request is 409", function() {
+        client.assert(response.status === 409, "expected 409, got " + response.status);
+        client.assert(response.body.code === "RECORD_ALREADY_APPROVED", "unexpected code " + response.body.code);
+    });
+%}
+
+### 3.27 Alice revokes the record exemption -> 204
+DELETE {{gatewayUrl}}/api/v1/conversations/{{conversation_id}}/record
+Authorization: Bearer {{alice_token}}
+
+> {%
+    client.test("record revoked", function() {
+        client.assert(response.status === 204, "expected 204, got " + response.status);
+    });
+%}
+
+### 3.28 Conversation record status is REVOKED
+GET {{gatewayUrl}}/api/v1/conversations/{{conversation_id}}
+Authorization: Bearer {{alice_token}}
+
+> {%
+    client.test("conversation recordStatus REVOKED", function() {
+        client.assert(response.status === 200, "expected 200, got " + response.status);
+        client.assert(response.body.recordStatus === "REVOKED",
+            "expected REVOKED, got " + response.body.recordStatus);
+    });
+%}
+
+### 3.29 Alice requests record again after revocation -> 201
+# @name requestRecordAgain
+POST {{gatewayUrl}}/api/v1/conversations/{{conversation_id}}/record-request
+Authorization: Bearer {{alice_token}}
+
+> {%
+    client.global.set("record_request_id2", response.body.requestId);
+    client.test("second record request created", function() {
+        client.assert(response.status === 201, "expected 201, got " + response.status);
+        client.assert(!!response.body.requestId, "missing requestId");
+    });
+%}
+
+### 3.30 Bob declines the second record request -> 204
+POST {{gatewayUrl}}/api/v1/conversations/{{conversation_id}}/record-request/{{record_request_id2}}/decline
+Authorization: Bearer {{bob_token}}
+
+> {%
+    client.test("bob declines record request", function() {
+        client.assert(response.status === 204, "expected 204, got " + response.status);
+    });
+%}
+
+### 3.31 Decline by the requester is rejected (business rule) -> 400
+POST {{gatewayUrl}}/api/v1/conversations/{{conversation_id}}/record-request/{{record_request_id2}}/decline
+Authorization: Bearer {{alice_token}}
+
+> {%
+    client.test("requester cannot decline own request", function() {
+        client.assert(response.status === 400, "expected 400, got " + response.status);
+    });
+%}
+
+### 3.32 Creating a 1:1 conversation with self is rejected -> 400
+POST {{gatewayUrl}}/api/v1/conversations
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{
+  "type": "ONE_TO_ONE",
+  "participants": ["{{aliceId}}"]
+}
+
+> {%
+    client.test("self conversation is 400", function() {
+        client.assert(response.status === 400, "expected 400, got " + response.status);
+        client.assert(response.body.code === "CANNOT_CREATE_WITH_SELF", "unexpected code " + response.body.code);
+    });
+%}
+
+### 3.33 1:1 conversation with two participants is rejected -> 400
+POST {{gatewayUrl}}/api/v1/conversations
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{
+  "type": "ONE_TO_ONE",
+  "participants": ["{{bobId}}", "{{charlieId}}"]
+}
+
+> {%
+    client.test("1:1 with two participants is 400", function() {
+        client.assert(response.status === 400, "expected 400, got " + response.status);
+        client.assert(response.body.code === "INVALID_PARTICIPANT_COUNT", "unexpected code " + response.body.code);
+    });
+%}
+
+### 3.34 Group with no participants is rejected -> 400 validation-failed
+POST {{gatewayUrl}}/api/v1/conversations
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{
+  "type": "GROUP",
+  "participants": [],
+  "name": "Too Small"
+}
+
+> {%
+    client.test("empty-participant group is 400", function() {
+        client.assert(response.status === 400, "expected 400, got " + response.status);
+        client.assert(response.body.code === "VALIDATION_ERROR", "unexpected code " + response.body.code);
+    });
+%}
+
+### 3.35 Group that includes the creator is rejected -> 400
+POST {{gatewayUrl}}/api/v1/conversations
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{
+  "type": "GROUP",
+  "participants": ["{{aliceId}}", "{{bobId}}"],
+  "name": "Creator Included"
+}
+
+> {%
+    client.test("group with creator id is 400", function() {
+        client.assert(response.status === 400, "expected 400, got " + response.status);
+        client.assert(response.body.code === "CANNOT_CREATE_WITH_SELF", "unexpected code " + response.body.code);
+    });
+%}
+
+### 3.36 Group with duplicate participants is rejected -> 400
+POST {{gatewayUrl}}/api/v1/conversations
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{
+  "type": "GROUP",
+  "participants": ["{{bobId}}", "{{bobId}}"],
+  "name": "Duplicates"
+}
+
+> {%
+    client.test("duplicate participants is 400", function() {
+        client.assert(response.status === 400, "expected 400, got " + response.status);
+        client.assert(response.body.code === "INVALID_ARGUMENT", "unexpected code " + response.body.code);
+    });
+%}
+
+### 3.37 Missing required fields fails validation -> 400
+POST {{gatewayUrl}}/api/v1/conversations
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{ "type": "ONE_TO_ONE" }
+
+> {%
+    client.test("missing participants is 400", function() {
+        client.assert(response.status === 400, "expected 400, got " + response.status);
+    });
+%}
+
+### 3.38 Blocked user: alice blocks charlie
+POST {{gatewayUrl}}/api/v1/blocks
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{ "userId": "{{charlieId}}" }
+
+> {%
+    client.test("block charlie for conversation test", function() {
+        client.assert(response.status === 201, "expected 201, got " + response.status);
+    });
+%}
+
+### 3.39 Creating a 1:1 with a blocked user is rejected -> 403
+POST {{gatewayUrl}}/api/v1/conversations
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{
+  "type": "ONE_TO_ONE",
+  "participants": ["{{charlieId}}"]
+}
+
+> {%
+    client.test("blocked 1:1 creation is 403", function() {
+        client.assert(response.status === 403, "expected 403, got " + response.status);
+        client.assert(response.body.code === "BLOCKED_BY_RECIPIENT", "unexpected code " + response.body.code);
+    });
+%}
+
+### 3.40 Cleanup: alice unblocks charlie
+DELETE {{gatewayUrl}}/api/v1/blocks/{{charlieId}}
+Authorization: Bearer {{alice_token}}
+
+> {%
+    client.test("unblock charlie", function() {
+        client.assert(response.status === 204, "expected 204, got " + response.status);
+    });
+%}
+
+### 3.41 Mutual-approval gate: charlie enables mutualApproval
+PATCH {{gatewayUrl}}/api/v1/me/contact-settings
+Authorization: Bearer {{charlie_token}}
+Content-Type: application/json
+
+{ "mutualApproval": true }
+
+> {%
+    client.test("charlie mutualApproval enabled", function() {
+        client.assert(response.status === 200, "expected 200, got " + response.status);
+    });
+%}
+
+### 3.42 Alice sends charlie a contact request -> PENDING
+POST {{gatewayUrl}}/api/v1/contacts
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{ "userId": "{{charlieId}}" }
+
+> {%
+    client.test("pending contact created", function() {
+        client.assert(response.status === 201, "expected 201, got " + response.status);
+        client.assert(response.body.status === "PENDING", "expected PENDING");
+    });
+%}
+
+### 3.43 Creating a 1:1 while the contact is PENDING + mutualApproval is rejected -> 403
+POST {{gatewayUrl}}/api/v1/conversations
+Authorization: Bearer {{alice_token}}
+Content-Type: application/json
+
+{
+  "type": "ONE_TO_ONE",
+  "participants": ["{{charlieId}}"]
+}
+
+> {%
+    client.test("pending-approval 1:1 creation is 403", function() {
+        client.assert(response.status === 403, "expected 403, got " + response.status);
+        client.assert(response.body.code === "CONTACT_PENDING_APPROVAL", "unexpected code " + response.body.code);
+    });
+%}
+
+### 3.44 Cleanup: remove pending contact and restore settings
+DELETE {{gatewayUrl}}/api/v1/contacts/{{charlieId}}
+Authorization: Bearer {{alice_token}}
+
+> {%
+    client.test("pending contact removed", function() {
+        client.assert(response.status === 204, "expected 204, got " + response.status);
+    });
+%}
+
+### 3.45 Cleanup: charlie mutualApproval=false
+PATCH {{gatewayUrl}}/api/v1/me/contact-settings
+Authorization: Bearer {{charlie_token}}
+Content-Type: application/json
+
+{ "mutualApproval": false }
+
+> {%
+    client.test("charlie mutualApproval disabled", function() {
+        client.assert(response.status === 200, "expected 200, got " + response.status);
+    });
+%}
+
+### 3.46 Unauthenticated conversation access is rejected -> 401
+GET {{gatewayUrl}}/api/v1/conversations
+
+> {%
+    client.test("unauthenticated conversations is 401", function() {
+        client.assert(response.status === 401, "expected 401, got " + response.status);
+    });
+%}

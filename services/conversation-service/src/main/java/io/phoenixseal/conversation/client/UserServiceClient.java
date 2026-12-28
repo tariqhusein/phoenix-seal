@@ -1,13 +1,8 @@
 package io.phoenixseal.conversation.client;
 
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.retry.annotation.Retry;
-import io.github.resilience4j.timelimiter.annotation.TimeLimiter;
-import io.phoenixseal.common.security.UserContext;
+import java.util.UUID;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestParam;
  */
 @FeignClient(
     name = "user-service",
-    url = "${user-service.base-url:http://localhost:8081}",
+    url = "${user-service.base-url:http://localhost:8082}",
     configuration = UserServiceClientConfig.class
 )
 public interface UserServiceClient {
@@ -32,13 +27,12 @@ public interface UserServiceClient {
    * @param contactUserId the other user's ID
    * @return contact status response with status and mutualApproval flag
    */
-  @GetMapping("/api/v1/contacts/status")
+  @GetMapping("/internal/contacts/{targetUserId}/status")
   @CircuitBreaker(name = "userService")
   @Retry(name = "userService")
-  @TimeLimiter(name = "userService")
   ResponseEntity<ContactStatusResponse> getContactStatus(
-      @RequestParam("contactUserId") UUID contactUserId,
-      @RequestHeader("X-User-Id") UUID currentUserId
+      @PathVariable("targetUserId") UUID contactUserId,
+      @RequestHeader("X-Internal-Requester") UUID currentUserId
   );
 
   /**
@@ -47,13 +41,12 @@ public interface UserServiceClient {
    * @param userId the target user's ID
    * @return block check response
    */
-  @GetMapping("/api/v1/blocks/check")
+  @GetMapping("/internal/blocks/status")
   @CircuitBreaker(name = "userService")
   @Retry(name = "userService")
-  @TimeLimiter(name = "userService")
   ResponseEntity<BlockCheckResponse> checkBlock(
-      @RequestParam("userId") UUID userId,
-      @RequestHeader("X-User-Id") UUID currentUserId
+      @RequestParam("blockedUserId") UUID userId,
+      @RequestParam("blockerUserId") UUID currentUserId
   );
 
   /**
@@ -62,10 +55,9 @@ public interface UserServiceClient {
    * @param userId the user's ID
    * @return user profile data
    */
-  @GetMapping("/api/v1/users/{userId}/profile")
+  @GetMapping("/internal/users/{userId}/profile")
   @CircuitBreaker(name = "userService")
   @Retry(name = "userService")
-  @TimeLimiter(name = "userService")
   ResponseEntity<UserProfileResponse> getUserProfile(
       @PathVariable("userId") UUID userId,
       @RequestHeader("X-User-Id") UUID currentUserId

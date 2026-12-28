@@ -192,10 +192,33 @@ class ConversationServiceTest {
     @Test
     void createGroup_insufficientParticipants_throwsException() {
         // No configRepository stub needed - exception thrown before config lookup
-        List<UUID> participants = List.of(UUID.randomUUID());
+        List<UUID> participants = List.of();
 
         assertThrows(ConversationException.class,
                 () -> conversationService.createGroup(userId, participants, "Test", "Desc"));
+    }
+
+    @Test
+    void createGroup_singleParticipantPlusCreator_createsGroup() {
+        when(configRepository.findByKey("default_participant_limit"))
+                .thenReturn(Optional.of(new ConversationConfig("default_participant_limit", "20")));
+        when(userServiceClient.checkBlock(any(), any()))
+                .thenReturn(org.springframework.http.ResponseEntity.ok(
+                        new UserServiceClient.BlockCheckResponse(false)));
+
+        List<UUID> participants = List.of(UUID.randomUUID());
+        when(conversationRepository.save(any(Conversation.class)))
+                .thenAnswer(invocation -> {
+                    Conversation c = invocation.getArgument(0);
+                    c.setId(conversationId);
+                    return c;
+                });
+
+        Conversation result = conversationService.createGroup(userId, participants, "Pair", null);
+
+        assertNotNull(result);
+        assertEquals(2, result.getMemberships().size());
+        verify(membershipRepository, times(2)).save(any(Membership.class));
     }
 
     @Test
@@ -557,7 +580,9 @@ class ConversationServiceTest {
         conversation.getMemberships().add(membership);
 
         Pageable pageable = PageRequest.of(0, 21, Sort.by(Sort.Direction.DESC, "updatedAt"));
-        when(conversationRepository.findByParticipantUserIdWithCursor(eq(userId), isNull(), isNull(), eq(pageable)))
+        // Absent cursors are passed as wide sentinels (never null) so SQL params stay typed
+        when(conversationRepository.findByParticipantUserIdWithCursor(
+                eq(userId), any(OffsetDateTime.class), any(OffsetDateTime.class), eq(pageable)))
                 .thenReturn(List.of(conversation));
 
         // When
@@ -643,9 +668,10 @@ class ConversationServiceTest {
         conversation1.getMemberships().add(membership1);
         conversation2.getMemberships().add(membership2);
 
-        // Use lenient stubbing to avoid StackOverflow from Pageable matching
+        // Use lenient stubbing to avoid StackOverflow from Pageable matching;
+        // absent cursors arrive as wide sentinels rather than nulls
         lenient().when(conversationRepository.findByParticipantUserIdWithCursor(
-                eq(userId), isNull(), isNull(), any(Pageable.class)))
+                eq(userId), any(OffsetDateTime.class), any(OffsetDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(conversation1, conversation2));
 
         // When

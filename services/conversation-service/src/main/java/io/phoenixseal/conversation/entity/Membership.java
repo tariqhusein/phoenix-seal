@@ -17,7 +17,9 @@ import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
+import lombok.ToString;
 
 /**
  * Membership entity linking users to conversations.
@@ -43,6 +45,8 @@ public class Membership {
   @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "conversation_id", nullable = false)
   @JsonIgnore
+  @ToString.Exclude
+  @EqualsAndHashCode.Exclude
   private Conversation conversation;
 
   @Column(name = "user_id", nullable = false)

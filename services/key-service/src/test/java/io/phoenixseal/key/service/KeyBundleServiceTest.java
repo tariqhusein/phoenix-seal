@@ -79,7 +79,7 @@ class KeyBundleServiceTest {
     service.publish(USER_ID, DEVICE_ID, validRequest());
 
     ArgumentCaptor<DeviceKeys> deviceKeysCaptor = ArgumentCaptor.forClass(DeviceKeys.class);
-    verify(deviceKeysRepository).save(deviceKeysCaptor.capture());
+    verify(deviceKeysRepository).saveAndFlush(deviceKeysCaptor.capture());
     DeviceKeys savedKeys = deviceKeysCaptor.getValue();
     assertThat(savedKeys.getDeviceId()).isEqualTo(DEVICE_ID);
     assertThat(savedKeys.getUserId()).isEqualTo(USER_ID);
@@ -142,7 +142,7 @@ class KeyBundleServiceTest {
     service.publish(USER_ID, DEVICE_ID, validRequest());
 
     ArgumentCaptor<DeviceKeys> captor = ArgumentCaptor.forClass(DeviceKeys.class);
-    verify(deviceKeysRepository).save(captor.capture());
+    verify(deviceKeysRepository).saveAndFlush(captor.capture());
     DeviceKeys saved = captor.getValue();
     assertThat(saved.getDeviceId()).isEqualTo(DEVICE_ID);
     assertThat(saved.getUserId()).isEqualTo(USER_ID);

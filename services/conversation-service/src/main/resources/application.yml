@@ -2,14 +2,17 @@ spring:
   application:
     name: conversation-service
   datasource:
-    url: jdbc:postgresql://localhost:5432/conversation-db
-    username: postgres
-    password: postgres
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/phoenixseal_conversation}
+    username: ${SPRING_DATASOURCE_USERNAME:${POSTGRES_USER:phoenixseal}}
+    password: ${SPRING_DATASOURCE_PASSWORD:${POSTGRES_PASSWORD:phoenixseal}}
     hikari:
       maximum-pool-size: 20
   jpa:
     hibernate:
-      ddl-auto: validate
+      # Flyway owns the schema (see config/FlywayConfiguration); Spring Boot 4 has no
+      # Flyway auto-configuration to order migrations ahead of JPA bootstrap, so
+      # validation cannot run before the schema exists.
+      ddl-auto: none
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
@@ -18,7 +21,7 @@ spring:
     enabled: true
     locations: classpath:db/migration
   kafka:
-    bootstrap-servers: localhost:9092
+    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
@@ -42,7 +45,7 @@ management:
 
 # User service client configuration
 user-service:
-  base-url: http://localhost:8082
+  base-url: ${USER_SERVICE_BASE_URL:http://localhost:8082}
   timeout: 5000
 
 # Conversation service configuration

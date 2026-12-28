@@ -82,13 +82,13 @@ public class HeartbeatService {
       UUID deviceId, HeartbeatRequest request, String requesterUserId) {
     int ttlSeconds = request.getTtlSecondsOrDefault(defaultTtlSeconds);
 
-    // Validate TTL
-    if (ttlSeconds > maxTtlSeconds) {
+    // Validate TTL (bean validation cannot constrain the Optional wrapper)
+    if (ttlSeconds < 1 || ttlSeconds > maxTtlSeconds) {
       meterRegistry
           .counter("phoenixseal.presence.heartbeat.errors", "reason", "invalid_ttl")
           .increment();
       return Mono.error(
-          new InvalidTtlException("TTL exceeds maximum of " + maxTtlSeconds + " seconds"));
+          new InvalidTtlException("TTL must be between 1 and " + maxTtlSeconds + " seconds"));
     }
 
     log.debug(

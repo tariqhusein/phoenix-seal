@@ -57,7 +57,7 @@ public class ConversationController {
    */
   @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
   @Operation(summary = "Create a conversation",
-      description = "Creates a 1:1 or group conversation. For 1:1, provide exactly one participant. For group, provide 2+ participants.")
+      description = "Creates a 1:1 or group conversation. For 1:1, provide exactly one participant. For group, provide at least one participant; the creator is added automatically.")
   @ApiResponses(value = {
       @ApiResponse(responseCode = "201", description = "Conversation created",
           content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,

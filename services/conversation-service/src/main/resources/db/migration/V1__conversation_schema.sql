@@ -29,7 +29,7 @@ CREATE TABLE record_request (
   requester_id UUID NOT NULL,
   status VARCHAR(20) NOT NULL DEFAULT 'REQUESTED', -- REQUESTED, APPROVED, DECLINED, REVOKED
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  resolved_at TIMESTAMPTZ,
+  resolved_at TIMESTAMPTZ
 );
 
 CREATE UNIQUE INDEX uq_record_request_active

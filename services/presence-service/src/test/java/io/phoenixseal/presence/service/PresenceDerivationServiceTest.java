@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
+import io.phoenixseal.presence.model.DeviceHeartbeat;
 import io.phoenixseal.presence.model.PresenceOutbox;
 import io.phoenixseal.presence.model.UserPresenceState;
 import io.phoenixseal.presence.repository.DeviceHeartbeatRepository;
@@ -151,7 +152,8 @@ class PresenceDerivationServiceTest {
   @Test
   void getLastSeenAt_readsMostRecentHeartbeat() {
     Instant lastSeen = Instant.now();
-    when(heartbeatRepository.findMaxReceivedAtByUserId(userId)).thenReturn(Mono.just(lastSeen));
+    when(heartbeatRepository.findLatestByUserId(userId))
+            .thenReturn(Mono.just(new DeviceHeartbeat(userId, userId, lastSeen, 30)));
 
     StepVerifier.create(derivationService.getLastSeenAt(userId))
         .expectNext(lastSeen)
@@ -160,7 +162,7 @@ class PresenceDerivationServiceTest {
 
   @Test
   void getLastSeenAt_whenNoHeartbeats_returnsEmpty() {
-    when(heartbeatRepository.findMaxReceivedAtByUserId(userId)).thenReturn(Mono.empty());
+    when(heartbeatRepository.findLatestByUserId(userId)).thenReturn(Mono.empty());
 
     StepVerifier.create(derivationService.getLastSeenAt(userId))
         .verifyComplete();
@@ -307,7 +309,8 @@ class PresenceDerivationServiceTest {
   @Test
   void getLastSeenAt_whenHeartbeatsExist_returnsTimestamp() {
     Instant lastSeen = Instant.now();
-    when(heartbeatRepository.findMaxReceivedAtByUserId(userId)).thenReturn(Mono.just(lastSeen));
+    when(heartbeatRepository.findLatestByUserId(userId))
+            .thenReturn(Mono.just(new DeviceHeartbeat(userId, userId, lastSeen, 30)));
 
     StepVerifier.create(derivationService.getLastSeenAt(userId))
         .expectNext(lastSeen)

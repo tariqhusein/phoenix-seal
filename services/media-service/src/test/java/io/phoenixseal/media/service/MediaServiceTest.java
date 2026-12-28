@@ -559,6 +559,20 @@ class MediaServiceTest {
   }
 
   @Test
+  void deleteBlobUnexpectedStorageErrorReturns503AndKeepsMetadata() throws Exception {
+    MediaAttachment attachment = confirmedAttachment(MEDIA_ID, 2048L);
+    when(attachments.findByMediaId(MEDIA_ID)).thenReturn(Optional.of(attachment));
+    doThrow(minioError("AccessDenied")).when(minioClient).removeObject(any());
+
+    RequestRejectedException rejected = expectRejected(() -> service.deleteBlob(MEDIA_ID));
+
+    assertThat(rejected.getStatus()).isEqualTo(503);
+    assertThat(rejected.getCode()).isEqualTo("service-unavailable");
+    verify(presignedUrls, never()).deleteByMediaId(any());
+    verify(attachments, never()).delete(any());
+  }
+
+  @Test
   void deleteBlobMissingObjectIsTreatedAsAlreadyDeleted() throws Exception {
     MediaAttachment attachment = confirmedAttachment(MEDIA_ID, 2048L);
     when(attachments.findByMediaId(MEDIA_ID)).thenReturn(Optional.of(attachment));

@@ -1,5 +1,6 @@
 package io.phoenixseal.message.client;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import io.phoenixseal.common.web.RequestRejectedException;
 import java.util.Optional;
 import java.util.UUID;
@@ -79,14 +80,14 @@ public class UserServiceClient {
    */
   public Optional<String> getContactStatus(UUID requesterUserId, UUID targetUserId) {
     try {
-      String status =
+      ContactStatusResponse body =
           restClient
               .get()
               .uri("/internal/contacts/{targetUserId}/status", targetUserId)
               .header("X-Internal-Requester", requesterUserId.toString())
               .retrieve()
-              .body(String.class);
-      return Optional.ofNullable(status);
+              .body(ContactStatusResponse.class);
+      return Optional.ofNullable(body).map(ContactStatusResponse::status);
     } catch (RestClientException e) {
       log.warn(
           "Failed to resolve contact status for {} -> {}: {}",
@@ -103,4 +104,8 @@ public class UserServiceClient {
 
   /** Device ownership response from user-service's internal endpoint. */
   public record DeviceInfo(UUID deviceId, UUID userId) {}
+
+  /** Contact status response from user-service's internal endpoint. */
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  public record ContactStatusResponse(String status, boolean mutualApproval) {}
 }
