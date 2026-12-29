@@ -13,6 +13,7 @@ import {
 } from "../plan.mjs";
 import { executeReleasePlan } from "../execute.mjs";
 import { discoverModules } from "../maven.mjs";
+import { moduleDeployArgs } from "../publisher.mjs";
 import { commitFile, listMergedTags, runGit, tagExists } from "../git.mjs";
 import {
   parsePom,
@@ -1204,6 +1205,16 @@ test("actual repository module inventory, graph, and parent strategy", () => {
   const config = loadReleaseConfig(repoRootActual);
   assert.equal(config.analyzerConfig.preset, "conventionalcommits");
   assert.equal(config.notesConfig.preset, "conventionalcommits");
+});
+
+test("independent module deploy activates the GitHub Packages profile", () => {
+  const args = moduleDeployArgs({ pomPath: "libs/common/pom.xml" });
+  assert.ok(
+    args.includes("-Pgithub-packages"),
+    "released modules must resolve published sibling dependencies from GitHub Packages"
+  );
+  assert.ok(args.includes("deploy"));
+  assert.equal(args[args.indexOf("-f") + 1], "libs/common/pom.xml");
 });
 
 test("workflow uses GitHub App, direct main commits, and preserves CI", () => {

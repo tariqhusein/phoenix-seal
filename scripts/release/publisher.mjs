@@ -92,6 +92,37 @@ async function findExistingRelease({ tag, env }) {
   }
 }
 
+export function parentDeployArgs() {
+  return [
+    "-B",
+    "-ntp",
+    "-N",
+    "-f",
+    "pom.xml",
+    "-Pgithub-packages",
+    "deploy",
+    "-DskipTests",
+    "-DperformRelease=true",
+  ];
+}
+
+export function moduleDeployArgs(entry) {
+  return [
+    "-B",
+    "-ntp",
+    "-f",
+    entry.pomPath,
+    // Released modules resolve internal sibling dependencies from GitHub
+    // Packages, which is an opt-in profile because anonymous builds must not
+    // collect 401s from it.
+    "-Pgithub-packages",
+    "clean",
+    "deploy",
+    "-DskipTests=false",
+    "-DperformRelease=true",
+  ];
+}
+
 export function createRealPublisher({ logger = console } = {}) {
   return {
     async deployParentDescriptor({ repoRoot, root, env }) {
@@ -104,38 +135,12 @@ export function createRealPublisher({ logger = console } = {}) {
       logger.log(
         `Publishing root parent build descriptor ${root.groupId}:${root.artifactId}:${root.version}`
       );
-      runMaven(
-        repoRoot,
-        [
-          "-B",
-          "-ntp",
-          "-N",
-          "-f",
-          "pom.xml",
-          "deploy",
-          "-DskipTests",
-          "-DperformRelease=true",
-        ],
-        env
-      );
+      runMaven(repoRoot, parentDeployArgs(), env);
     },
 
     async deployModule(entry, version, { repoRoot, env }) {
       logger.log(`Building and publishing ${entry.id} ${version}`);
-      runMaven(
-        repoRoot,
-        [
-          "-B",
-          "-ntp",
-          "-f",
-          entry.pomPath,
-          "clean",
-          "deploy",
-          "-DskipTests=false",
-          "-DperformRelease=true",
-        ],
-        env
-      );
+      runMaven(repoRoot, moduleDeployArgs(entry), env);
     },
 
     async ensureRelease({ tag, version, notes, name, repoRoot, env, repositoryUrl }) {
