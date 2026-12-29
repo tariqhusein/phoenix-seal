@@ -1,0 +1,30 @@
+info:
+  name: 5.3 Alice confirms the upload -> 200 CONFIRMED
+  type: http
+  seq: 3
+
+http:
+  method: POST
+  url: "{{gatewayUrl}}/api/v1/media/{{media_id}}/confirm"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("upload confirmed", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+            expect(res.body.mediaId === bru.getVar("media_id"),
+                "wrong mediaId in confirmation").to.equal(true);
+            expect(res.body.status === "CONFIRMED", "expected CONFIRMED status").to.equal(true);
+            expect(res.body.confirmed === true, "expected confirmed true").to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

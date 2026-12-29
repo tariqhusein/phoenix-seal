@@ -1,0 +1,49 @@
+info:
+  name: 4.6 Alice sends message 3 -> 201
+  type: http
+  seq: 6
+
+http:
+  method: POST
+  url: "{{gatewayUrl}}/api/v1/messages"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |-
+      {
+        "conversationId": "{{conversation_id}}",
+        "clientMessageId": "demo-msg-3-{{run_id}}",
+        "contentType": "CIPHERTEXT",
+        "envelopes": [
+          {
+            "recipientDeviceId": "{{aliceDevice}}",
+            "ciphertext": "c2VhdGVkLWNpcGhlcnRleHQtbWVzc2FnZS0zLWFsaWNl",
+            "keyMetadata": { "scheme": "signal-v1", "kId": 1 }
+          },
+          {
+            "recipientDeviceId": "{{bobDevice}}",
+            "ciphertext": "c2VhdGVkLWNpcGhlcnRleHQtbWVzc2FnZS0zLWJvYg==",
+            "keyMetadata": { "scheme": "signal-v1", "kId": 2 }
+          }
+        ]
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        bru.setVar("msg3_seq", res.body.seq);
+        test("message 3 created", function() {
+            expect(res.status === 201, "expected 201, got " + res.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

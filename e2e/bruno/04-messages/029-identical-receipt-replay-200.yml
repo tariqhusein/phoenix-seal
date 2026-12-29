@@ -1,0 +1,37 @@
+info:
+  name: 4.29 Identical receipt replay -> 200
+  type: http
+  seq: 29
+
+http:
+  method: POST
+  url: "{{gatewayUrl}}/api/v1/receipts"
+  headers:
+    - name: Authorization
+      value: Bearer {{bob_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |-
+      {
+        "conversationId": "{{conversation_id}}",
+        "messageSeq": {{msg1_seq}},
+        "status": "DELIVERED",
+        "clientMessageId": "demo-msg-1-{{run_id}}"
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("receipt replay returns 200", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

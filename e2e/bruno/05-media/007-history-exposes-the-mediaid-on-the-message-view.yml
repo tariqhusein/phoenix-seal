@@ -1,0 +1,36 @@
+info:
+  name: 5.7 History exposes the mediaId on the message view
+  type: http
+  seq: 7
+
+http:
+  method: GET
+  url: "{{gatewayUrl}}/api/v1/conversations/{{conversation_id}}/messages?limit=1"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("history carries the mediaId", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+            var found = null;
+            for (var i = 0; i < res.body.messages.length; i++) {
+                if (res.body.messages[i].seq === Number(bru.getVar("media_msg_seq"))) {
+                    found = res.body.messages[i];
+                    break;
+                }
+            }
+            expect(found !== null, "media message not found in newest page").to.equal(true);
+            expect(found.mediaId === bru.getVar("media_id"),
+                "mediaId missing on message view").to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

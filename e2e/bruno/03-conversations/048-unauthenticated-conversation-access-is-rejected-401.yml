@@ -1,0 +1,23 @@
+info:
+  name: 3.46 Unauthenticated conversation access is rejected -> 401
+  type: http
+  seq: 48
+
+http:
+  method: GET
+  url: "{{gatewayUrl}}/api/v1/conversations"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("unauthenticated conversations is 401", function() {
+            expect(res.status === 401, "expected 401, got " + res.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

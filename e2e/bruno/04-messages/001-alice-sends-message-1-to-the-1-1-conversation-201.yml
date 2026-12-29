@@ -1,0 +1,55 @@
+info:
+  name: 4.1 Alice sends message 1 to the 1:1 conversation -> 201
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{gatewayUrl}}/api/v1/messages"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+    - name: Content-Type
+      value: application/json
+    - name: Idempotency-Key
+      value: demo-msg-1-{{run_id}}
+  body:
+    type: json
+    data: |-
+      {
+        "conversationId": "{{conversation_id}}",
+        "clientMessageId": "demo-msg-1-{{run_id}}",
+        "contentType": "CIPHERTEXT",
+        "envelopes": [
+          {
+            "recipientDeviceId": "{{aliceDevice}}",
+            "ciphertext": "c2VhdGVkLWNpcGhlcnRleHQtbWVzc2FnZS0xLWFsaWNl",
+            "keyMetadata": { "scheme": "signal-v1", "kId": 1 }
+          },
+          {
+            "recipientDeviceId": "{{bobDevice}}",
+            "ciphertext": "c2VhdGVkLWNpcGhlcnRleHQtbWVzc2FnZS0xLWJvYg==",
+            "keyMetadata": { "scheme": "signal-v1", "kId": 2 }
+          }
+        ]
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        bru.setVar("msg1_seq", res.body.seq);
+        bru.setVar("msg1_id", res.body.messageId);
+        test("message 1 created", function() {
+            expect(res.status === 201, "expected 201, got " + res.status).to.equal(true);
+            expect(res.body.seq === 1, "expected seq 1, got " + res.body.seq).to.equal(true);
+            expect(res.body.contentType === "CIPHERTEXT", "wrong contentType").to.equal(true);
+            expect(!!res.body.messageId, "missing messageId").to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

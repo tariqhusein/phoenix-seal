@@ -1,0 +1,27 @@
+info:
+  name: 1.26 Alice accepts Charlie's contact request
+  type: http
+  seq: 26
+
+http:
+  method: POST
+  url: "{{gatewayUrl}}/api/v1/contacts/{{charlieId}}/accept"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("alice accepts charlie", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+            expect(res.body.status === "ACCEPTED", "expected ACCEPTED").to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

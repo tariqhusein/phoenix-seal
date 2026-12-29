@@ -1,0 +1,38 @@
+info:
+  name: 1.3 Update alice profile
+  type: http
+  seq: 3
+
+http:
+  method: PATCH
+  url: "{{gatewayUrl}}/api/v1/me/profile"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |-
+      {
+        "displayName": "Alice (local demo)",
+        "about": "PhoenixSeal local E2E",
+        "avatarUrl": "https://example.invalid/avatars/alice.png"
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("profile update returns new values", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+            expect(res.body.displayName === "Alice (local demo)", "unexpected displayName").to.equal(true);
+            expect(res.body.about === "PhoenixSeal local E2E", "unexpected about").to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

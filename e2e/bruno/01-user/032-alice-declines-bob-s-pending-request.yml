@@ -1,0 +1,27 @@
+info:
+  name: 1.32 Alice declines Bob's pending request
+  type: http
+  seq: 32
+
+http:
+  method: POST
+  url: "{{gatewayUrl}}/api/v1/contacts/{{bobId}}/decline"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("bob->alice contact declined", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+            expect(res.body.status === "DECLINED", "expected DECLINED, got " + res.body.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

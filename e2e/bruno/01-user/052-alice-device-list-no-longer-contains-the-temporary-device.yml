@@ -1,0 +1,34 @@
+info:
+  name: 1.52 Alice device list no longer contains the temporary device
+  type: http
+  seq: 52
+
+http:
+  method: GET
+  url: "{{gatewayUrl}}/api/v1/devices"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("temp device gone and seeded device remains", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+            var stillThere = res.body.some(function(d) {
+                return d.deviceId === "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+            });
+            expect(!stillThere, "temp device still listed").to.equal(true);
+            var seeded = res.body.some(function(d) {
+                return d.deviceId === "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+            });
+            expect(seeded, "seeded alice device missing").to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

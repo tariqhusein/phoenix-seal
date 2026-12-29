@@ -1,0 +1,32 @@
+info:
+  name: "1.21 Mutual-approval flow: charlie enables mutualApproval"
+  type: http
+  seq: 21
+
+http:
+  method: PATCH
+  url: "{{gatewayUrl}}/api/v1/me/contact-settings"
+  headers:
+    - name: Authorization
+      value: Bearer {{charlie_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: '{ "mutualApproval": true }'
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("charlie mutualApproval=true", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+            expect(res.body.mutualApproval === true, "expected true").to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

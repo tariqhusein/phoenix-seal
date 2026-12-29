@@ -1,0 +1,26 @@
+info:
+  name: "1.33 Restore state: bob removes declined contact"
+  type: http
+  seq: 33
+
+http:
+  method: DELETE
+  url: "{{gatewayUrl}}/api/v1/contacts/{{aliceId}}"
+  headers:
+    - name: Authorization
+      value: Bearer {{bob_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("bob removes declined contact", function() {
+            expect(res.status === 204, "expected 204, got " + res.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

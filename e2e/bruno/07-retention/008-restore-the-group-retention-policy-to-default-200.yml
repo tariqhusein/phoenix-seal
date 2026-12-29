@@ -1,0 +1,32 @@
+info:
+  name: 7.8 Restore the group retention policy to DEFAULT -> 200
+  type: http
+  seq: 8
+
+http:
+  method: PATCH
+  url: "{{gatewayUrl}}/api/v1/conversations/{{group_conversation_id}}"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: '{ "retentionPolicy": { "type": "DEFAULT" } }'
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("DEFAULT retention policy restored", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+            expect(res.body.retentionPolicy.type === "DEFAULT", "wrong type").to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

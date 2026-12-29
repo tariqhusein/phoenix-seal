@@ -1,0 +1,20 @@
+info:
+  name: 00-health-and-auth
+  type: folder
+  seq: 1
+
+request: {}
+
+docs:
+  content: |-
+    ============================================================================
+    PhoenixSeal local E2E: 00 - Health and authentication
+
+    Run this folder first. It collects Keycloak access tokens for alice, bob, charlie
+    and a service client into Bruno runtime variables used by the later folders:
+      alice_token, bob_token, charlie_token, service_token
+
+    Environment: the collection default is "local".
+    Dev credentials below are the local compose defaults, never production secrets.
+    ============================================================================
+  type: text/markdown

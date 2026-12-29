@@ -1,0 +1,33 @@
+info:
+  name: 6.10 Heartbeat for someone else's device -> 403 with X-Error-Code NOT_DEVICE_OWNER
+  type: http
+  seq: 10
+
+http:
+  method: PUT
+  url: "{{gatewayUrl}}/api/v1/devices/{{bobDevice}}/heartbeat"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: '{ "ttlSeconds": 60 }'
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("heartbeat on bob's device is 403 NOT_DEVICE_OWNER", function() {
+            expect(res.status === 403, "expected 403, got " + res.status).to.equal(true);
+            expect(res.getHeader("X-Error-Code") === "NOT_DEVICE_OWNER",
+                "unexpected X-Error-Code " + res.getHeader("X-Error-Code")).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

@@ -1,0 +1,27 @@
+info:
+  name: 1.6 Read alice contact settings (defaults to mutualApproval=false)
+  type: http
+  seq: 6
+
+http:
+  method: GET
+  url: "{{gatewayUrl}}/api/v1/me/contact-settings"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("contact settings readable", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+            expect(typeof res.body.mutualApproval === "boolean", "missing mutualApproval").to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

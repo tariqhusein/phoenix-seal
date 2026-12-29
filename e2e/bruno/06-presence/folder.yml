@@ -1,0 +1,25 @@
+info:
+  name: 06-presence
+  type: folder
+  seq: 7
+
+request: {}
+
+docs:
+  content: |-
+    ============================================================================
+    PhoenixSeal local E2E: 06 - Presence service through the gateway
+    Device heartbeat, own/contact presence queries, contacts presence page,
+    and authorization/validation negatives.
+
+    Prerequisites: 00-health-and-auth, 01-user (alice<->bob are
+    ACCEPTED contacts; alice/bob/charlie devices are registered),
+    03-conversations.
+
+    NOTE: presence is derived asynchronously (10s derivation loop with a
+    2-cycle hysteresis). A successful heartbeat triggers an immediate
+    derivation, so ONLINE is visible right after 6.1; OFFLINE transitions are
+    intentionally NOT asserted here - scripts/verify-heartbeat-latency.py
+    measures the OFFLINE latency end to end.
+    ============================================================================
+  type: text/markdown

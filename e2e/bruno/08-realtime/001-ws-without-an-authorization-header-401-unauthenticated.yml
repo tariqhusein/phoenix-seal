@@ -1,0 +1,25 @@
+info:
+  name: 8.1 /ws without an Authorization header -> 401 UNAUTHENTICATED
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{gatewayUrl}}/ws"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("ws without token is 401 UNAUTHENTICATED", function() {
+            expect(res.status === 401, "expected 401, got " + res.status).to.equal(true);
+            expect(res.body.code === "UNAUTHENTICATED",
+                "unexpected code " + res.body.code).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

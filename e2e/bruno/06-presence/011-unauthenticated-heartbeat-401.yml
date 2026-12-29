@@ -1,0 +1,29 @@
+info:
+  name: 6.11 Unauthenticated heartbeat -> 401
+  type: http
+  seq: 11
+
+http:
+  method: PUT
+  url: "{{gatewayUrl}}/api/v1/devices/{{aliceDevice}}/heartbeat"
+  headers:
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: '{ "ttlSeconds": 60 }'
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("unauthenticated heartbeat is 401", function() {
+            expect(res.status === 401, "expected 401, got " + res.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

@@ -1,0 +1,28 @@
+info:
+  name: 5.18 (internal) Media lookup with X-Internal-Requester -> 200
+  type: http
+  seq: 18
+
+http:
+  method: GET
+  url: "{{mediaServiceUrl}}/internal/media/{{media_id}}"
+  headers:
+    - name: X-Internal-Requester
+      value: message-service
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("internal lookup with requester header succeeds", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+            expect(res.body.mediaId === bru.getVar("media_id"),
+                "wrong mediaId in internal response").to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

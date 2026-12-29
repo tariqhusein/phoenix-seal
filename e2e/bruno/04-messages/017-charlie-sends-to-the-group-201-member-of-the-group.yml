@@ -1,0 +1,55 @@
+info:
+  name: 4.17 Charlie sends to the group -> 201 (member of the group)
+  type: http
+  seq: 17
+
+http:
+  method: POST
+  url: "{{gatewayUrl}}/api/v1/messages"
+  headers:
+    - name: Authorization
+      value: Bearer {{charlie_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |-
+      {
+        "conversationId": "{{group_conversation_id}}",
+        "clientMessageId": "demo-group-msg-1-{{run_id}}",
+        "contentType": "CIPHERTEXT",
+        "envelopes": [
+          {
+            "recipientDeviceId": "{{aliceDevice}}",
+            "ciphertext": "Z3JvdXAtY2lwaGVydGV4dC1mcm9tLWNoYXJsaWU=",
+            "keyMetadata": { "scheme": "signal-v1", "kId": 4 }
+          },
+          {
+            "recipientDeviceId": "{{bobDevice}}",
+            "ciphertext": "Z3JvdXAtY2lwaGVydGV4dC1mcm9tLWNoYXJsaWU=",
+            "keyMetadata": { "scheme": "signal-v1", "kId": 5 }
+          },
+          {
+            "recipientDeviceId": "{{charlieDevice}}",
+            "ciphertext": "Z3JvdXAtY2lwaGVydGV4dC1mb3Itb3duLWRldmljZQ==",
+            "keyMetadata": { "scheme": "signal-v1", "kId": 6 }
+          }
+        ]
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        bru.setVar("group_msg_seq", res.body.seq);
+        test("group message created", function() {
+            expect(res.status === 201, "expected 201, got " + res.status).to.equal(true);
+            expect(res.body.seq === 1, "group seq should start at 1").to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

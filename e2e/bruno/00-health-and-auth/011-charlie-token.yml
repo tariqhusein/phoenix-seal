@@ -1,0 +1,41 @@
+info:
+  name: 0.11 Charlie token
+  type: http
+  seq: 11
+
+http:
+  method: POST
+  url: "{{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token"
+  headers:
+    - name: Content-Type
+      value: application/x-www-form-urlencoded
+  body:
+    type: form-urlencoded
+    data:
+      - name: grant_type
+        value: password
+      - name: client_id
+        value: "{{clientId}}"
+      - name: client_secret
+        value: "{{clientSecret}}"
+      - name: username
+        value: charlie
+      - name: password
+        value: "{{userPassword}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        bru.setVar("charlie_token", res.body.access_token);
+        test("charlie token issued", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+            expect(!!res.body.access_token, "missing access_token").to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

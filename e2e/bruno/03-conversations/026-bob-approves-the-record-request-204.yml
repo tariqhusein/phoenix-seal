@@ -1,0 +1,26 @@
+info:
+  name: 3.24 Bob approves the record request -> 204
+  type: http
+  seq: 26
+
+http:
+  method: POST
+  url: "{{gatewayUrl}}/api/v1/conversations/{{conversation_id}}/record-request/{{record_request_id}}/approve"
+  headers:
+    - name: Authorization
+      value: Bearer {{bob_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("bob approves record request", function() {
+            expect(res.status === 204, "expected 204, got " + res.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

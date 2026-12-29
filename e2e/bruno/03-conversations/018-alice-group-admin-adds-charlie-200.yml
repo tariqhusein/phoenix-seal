@@ -1,0 +1,32 @@
+info:
+  name: 3.16 Alice (group admin) adds Charlie -> 200
+  type: http
+  seq: 18
+
+http:
+  method: POST
+  url: "{{gatewayUrl}}/api/v1/conversations/{{temp_group_id}}/participants"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: '{ "userId": "{{charlieId}}" }'
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("admin adds charlie", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+            expect(res.body.participants.length === 3, "expected 3 participants").to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

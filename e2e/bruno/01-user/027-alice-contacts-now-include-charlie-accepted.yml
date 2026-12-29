@@ -1,0 +1,30 @@
+info:
+  name: 1.27 Alice contacts now include Charlie ACCEPTED
+  type: http
+  seq: 27
+
+http:
+  method: GET
+  url: "{{gatewayUrl}}/api/v1/contacts"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("alice contacts include charlie ACCEPTED", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+            var found = res.body.some(function(c) {
+                return c.userId === "33333333-3333-4333-8333-333333333333" && c.status === "ACCEPTED";
+            });
+            expect(found, "charlie ACCEPTED missing from alice contacts").to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

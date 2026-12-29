@@ -1,0 +1,24 @@
+info:
+  name: "0.6 Direct service health checks: message-service"
+  type: http
+  seq: 6
+
+http:
+  method: GET
+  url: "{{messageServiceUrl}}/actuator/health"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("message-service is UP", function() {
+            expect(res.status === 200, "expected 200").to.equal(true);
+            expect(res.body.status === "UP", "message-service status is " + res.body.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

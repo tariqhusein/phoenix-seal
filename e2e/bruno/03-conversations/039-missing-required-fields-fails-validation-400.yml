@@ -1,0 +1,31 @@
+info:
+  name: 3.37 Missing required fields fails validation -> 400
+  type: http
+  seq: 39
+
+http:
+  method: POST
+  url: "{{gatewayUrl}}/api/v1/conversations"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: '{ "type": "ONE_TO_ONE" }'
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("missing participants is 400", function() {
+            expect(res.status === 400, "expected 400, got " + res.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

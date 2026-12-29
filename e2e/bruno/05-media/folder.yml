@@ -1,0 +1,25 @@
+info:
+  name: 05-media
+  type: folder
+  seq: 6
+
+request: {}
+
+docs:
+  content: |-
+    ============================================================================
+    PhoenixSeal local E2E: 05 - Media service through the gateway
+    Presigned upload -> PUT to MinIO -> confirm -> download URL -> send with
+    mediaId, plus validation and authorization negatives.
+
+    Sets runtime variables: media_id, media_msg_seq
+
+    Prerequisites: 00-health-and-auth, 01-user, 03-conversations,
+    04-messages (conversation_id is set by 03).
+
+    NOTE: the presigned PUT/GET go DIRECTLY to MinIO at {{minioUrl}} - that is
+    the documented client flow (the blob never transits PhoenixSeal services).
+    The two /internal checks at the end hit media-service directly (port 8090)
+    and are service-to-service verification, not user-facing traffic.
+    ============================================================================
+  type: text/markdown

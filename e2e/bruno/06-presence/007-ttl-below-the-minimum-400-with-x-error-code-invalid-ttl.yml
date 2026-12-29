@@ -1,0 +1,33 @@
+info:
+  name: 6.7 TTL below the minimum -> 400 with X-Error-Code INVALID_TTL
+  type: http
+  seq: 7
+
+http:
+  method: PUT
+  url: "{{gatewayUrl}}/api/v1/devices/{{aliceDevice}}/heartbeat"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: '{ "ttlSeconds": 0 }'
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("ttl=0 is 400 INVALID_TTL", function() {
+            expect(res.status === 400, "expected 400, got " + res.status).to.equal(true);
+            expect(res.getHeader("X-Error-Code") === "INVALID_TTL",
+                "unexpected X-Error-Code " + res.getHeader("X-Error-Code")).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
