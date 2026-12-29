@@ -44,6 +44,11 @@ public class SharedSecretJwtValidator {
     }
   }
 
+  /** Returns whether a shared secret was configured at startup. */
+  public boolean isConfigured() {
+    return configured;
+  }
+
   /** Verifies the token's signature, issuer, expiry, and identity claims. */
   public SharedSecretJwtClaims validate(String token) throws SharedSecretJwtException {
     if (!configured) {

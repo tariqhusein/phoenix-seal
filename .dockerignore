@@ -1,0 +1,11 @@
+.git
+.idea
+.vscode
+.env
+**/target
+docs
+infra
+scripts
+_bmad
+_bmad-output
+e2e

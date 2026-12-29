@@ -105,6 +105,42 @@ class UserServiceClientTest {
   }
 
   @Test
+  void getContactStatusParsesJsonStatusAndSendsRequesterHeader() {
+    UUID requester = UUID.randomUUID();
+    UUID target = UUID.randomUUID();
+    respond(200, "{\"status\":\"ACCEPTED\",\"mutualApproval\":false}");
+
+    Optional<String> status = client.getContactStatus(requester, target);
+
+    assertThat(status).contains("ACCEPTED");
+    assertThat(capturedMethod.get()).isEqualTo("GET");
+    assertThat(capturedPath.get()).isEqualTo("/internal/contacts/" + target + "/status");
+    assertThat(capturedRequester.get()).isEqualTo(requester.toString());
+  }
+
+  @Test
+  void getContactStatusReturnsBlockedWhenBodySaysBlocked() {
+    UUID requester = UUID.randomUUID();
+    UUID target = UUID.randomUUID();
+    respond(200, "{\"status\":\"BLOCKED\",\"mutualApproval\":false}");
+
+    assertThat(client.getContactStatus(requester, target)).contains("BLOCKED");
+  }
+
+  @Test
+  void getContactStatusMapsServerErrorToServiceUnavailable() {
+    respond(503, "user service is down");
+
+    assertThatThrownBy(() -> client.getContactStatus(UUID.randomUUID(), UUID.randomUUID()))
+        .isInstanceOfSatisfying(
+            RequestRejectedException.class,
+            rejected -> {
+              assertThat(rejected.getStatus()).isEqualTo(503);
+              assertThat(rejected.getCode()).isEqualTo("service-unavailable");
+            });
+  }
+
+  @Test
   void findDeviceOwnerMapsServerErrorToServiceUnavailable() {
     respond(503, "user service is down");
 

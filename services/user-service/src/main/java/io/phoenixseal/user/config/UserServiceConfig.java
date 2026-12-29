@@ -28,7 +28,8 @@ public class UserServiceConfig {
     initializer.setConnectionFactory(connectionFactory);
     initializer.setDatabasePopulator(
         new ResourceDatabasePopulator(
-            new ClassPathResource("db/migration/V1__create_user_tables.sql")));
+            new ClassPathResource("db/migration/V1__create_user_tables.sql"),
+            new ClassPathResource("db/migration/V2__allow_declined_contact_status.sql")));
     return initializer;
   }
 

@@ -1,6 +1,7 @@
 package io.phoenixseal.presence.service;
 
 import io.phoenixseal.presence.client.UserServiceClient;
+import io.phoenixseal.presence.model.DeviceHeartbeat;
 import io.phoenixseal.presence.repository.DeviceHeartbeatRepository;
 import io.phoenixseal.presence.repository.UserPresenceStateRepository;
 import io.phoenixseal.presence.web.ContactsPresenceResponse;
@@ -131,17 +132,19 @@ public class PresenceQueryService {
                 return Mono.just(PresenceResponse.online(userId));
               } else {
                 // OFFLINE - need lastSeenAt
-                return heartbeatRepository
-                    .findMaxReceivedAtByUserId(userId)
-                    .map(lastSeenAt -> PresenceResponse.offline(userId, lastSeenAt))
-                    .defaultIfEmpty(PresenceResponse.offline(userId, null));
+                return lastSeenAt(userId);
               }
             })
         .switchIfEmpty(
             // No state record - user is OFFLINE with no lastSeenAt
-            heartbeatRepository
-                .findMaxReceivedAtByUserId(userId)
-                .map(lastSeenAt -> PresenceResponse.offline(userId, lastSeenAt))
-                .defaultIfEmpty(PresenceResponse.offline(userId, null)));
+            lastSeenAt(userId).defaultIfEmpty(PresenceResponse.offline(userId, null)));
+  }
+
+  private Mono<PresenceResponse> lastSeenAt(UUID userId) {
+    return heartbeatRepository
+        .findLatestByUserId(userId)
+        .map(DeviceHeartbeat::getReceivedAt)
+        .map(lastSeenAt -> PresenceResponse.offline(userId, lastSeenAt))
+        .defaultIfEmpty(PresenceResponse.offline(userId, null));
   }
 }

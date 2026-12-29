@@ -17,7 +17,7 @@ spring:
               predicates:
                 - Path=/api/v1/contacts/**,/api/v1/blocks/**,/api/v1/devices/**
             - id: key-service
-              uri: http://localhost:8081
+              uri: "${phoenixseal.routes.key-service-uri:http://localhost:8081}"
               predicates:
                 - Path=/api/v1/users/**
             - id: user-service
@@ -32,6 +32,10 @@ spring:
               uri: "${phoenixseal.routes.message-service-uri:http://localhost:8084}"
               predicates:
                 - Path=/api/v1/receipts
+            - id: message-service-history
+              uri: "${phoenixseal.routes.message-service-uri:http://localhost:8084}"
+              predicates:
+                - Path=/api/v1/conversations/*/messages
             - id: message-service-conversations
               uri: "${phoenixseal.routes.conversation-service-uri:http://localhost:8085}"
               predicates:
@@ -80,6 +84,7 @@ phoenixseal:
     clock-skew-seconds: ${PHOENIXSEAL_KEYCLOAK_CLOCK_SKEW_SECONDS:60}
   routes:
     user-service-uri: ${PHOENIXSEAL_USER_SERVICE_URI:http://localhost:8082}
+    key-service-uri: ${PHOENIXSEAL_KEY_SERVICE_URI:http://localhost:8081}
     presence-service-uri: ${PHOENIXSEAL_PRESENCE_SERVICE_URI:http://localhost:8083}
     message-service-uri: ${PHOENIXSEAL_MESSAGE_SERVICE_URI:http://localhost:8084}
     conversation-service-uri: ${PHOENIXSEAL_CONVERSATION_SERVICE_URI:http://localhost:8085}

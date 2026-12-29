@@ -1,7 +1,9 @@
 package io.phoenixseal.user.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -26,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -46,6 +49,18 @@ class IdentityControllerTest {
   void setUp() {
     controller = new IdentityController(contacts, settings, blocks, devices, users);
     UserContext.set(OWNER.toString(), "correlation");
+    // ensureUserExists touches the users repository on every insert path; default to "found"
+    // so tests that do not care about user upserts are unaffected.
+    lenient()
+        .when(users.findById(any(UUID.class)))
+        .thenReturn(Mono.just(new User(OWNER, "owner", null)));
+    lenient()
+        .when(users.save(any(User.class)))
+        .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+    // registerDevice looks the device up first (upsert semantics); default to "not found".
+    lenient()
+        .when(devices.findById(any(UUID.class)))
+        .thenReturn(Mono.empty());
   }
 
   @AfterEach
@@ -160,5 +175,143 @@ class IdentityControllerTest {
     assertThat(controller.removeDevice(DEVICE_ID).block().getStatusCode().value()).isEqualTo(204);
     assertThat(controller.heartbeat(DEVICE_ID).block().getStatusCode().value()).isEqualTo(204);
     verify(devices, never()).updateLastSeenAt(any(), any(), any());
+  }
+
+  @Test
+  void addContactAcceptsImmediatelyWhenTargetDoesNotRequireApproval() {
+    when(contacts.findByUserIdAndContactUserId(OWNER, OTHER)).thenReturn(Mono.empty());
+    when(settings.findById(OTHER)).thenReturn(Mono.just(new ContactSettings(OTHER, false)));
+    when(contacts.save(any(Contact.class)))
+        .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+
+    var response = controller.addContact(new IdentityController.ContactRequest(OTHER)).block();
+
+    assertThat(response.getStatusCode().value()).isEqualTo(201);
+    assertThat(((IdentityController.ContactResponse) response.getBody()).status())
+        .isEqualTo("ACCEPTED");
+  }
+
+  @Test
+  void addBlockCreatesBlockWhenNoneExists() {
+    when(blocks.findBlock(OWNER, OTHER)).thenReturn(Mono.empty());
+    when(blocks.save(any(Block.class)))
+        .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+
+    var response = controller.addBlock(new IdentityController.BlockRequest(OTHER)).block();
+
+    assertThat(response.getStatusCode().value()).isEqualTo(201);
+    var body = (IdentityController.BlockResponse) response.getBody();
+    assertThat(body.userId()).isEqualTo(OTHER);
+    assertThat(body.blockedAt()).isNotNull();
+  }
+
+  @Test
+  void registerDeviceGeneratesIdWhenRequestOmitsIt() {
+    when(devices.save(any(Device.class)))
+        .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+
+    var response =
+        controller
+            .registerDevice(
+                new IdentityController.DeviceRequest(
+                    null, "tablet", "IOS", "push", null))
+            .block();
+
+    assertThat(response.getStatusCode().value()).isEqualTo(201);
+    assertThat(response.getBody().deviceId()).isNotNull();
+  }
+
+  @Test
+  void registerDevicePersistsPushTokenAndPublicKeyForNewDevice() {
+    when(devices.save(any(Device.class)))
+        .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+
+    controller
+        .registerDevice(
+            new IdentityController.DeviceRequest(
+                DEVICE_ID, "phone", "ANDROID", "push-token", "cHVibGlj"))
+        .block();
+
+    org.mockito.ArgumentCaptor<Device> captor =
+        org.mockito.ArgumentCaptor.forClass(Device.class);
+    verify(devices).save(captor.capture());
+    assertThat(captor.getValue().getPushToken()).isEqualTo("push-token");
+    assertThat(captor.getValue().getPublicKey()).isEqualTo("public".getBytes());
+  }
+
+  @Test
+  void registerDeviceRejectsDeviceOwnedByAnotherUser() {
+    Device existing = new Device(DEVICE_ID, OTHER, "phone", "ANDROID");
+    when(devices.findById(DEVICE_ID)).thenReturn(Mono.just(existing));
+
+    assertThatThrownBy(
+            () ->
+                controller
+                    .registerDevice(
+                        new IdentityController.DeviceRequest(
+                            DEVICE_ID, "phone", "ANDROID", "push", null))
+                    .block())
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("device belongs to another user");
+  }
+
+  @Test
+  void registerDeviceUpdatesExistingDeviceFields() {
+    Device existing = new Device(DEVICE_ID, OWNER, "old", "OLD");
+    Instant originalCreatedAt = existing.getCreatedAt();
+    when(devices.findById(DEVICE_ID)).thenReturn(Mono.just(existing));
+    when(devices.save(any(Device.class)))
+        .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+
+    var response =
+        controller
+            .registerDevice(
+                new IdentityController.DeviceRequest(
+                    DEVICE_ID, "new-name", "ANDROID", "new-push", "bmV3a2V5"))
+            .block();
+
+    assertThat(response.getStatusCode().value()).isEqualTo(201);
+    assertThat(existing.getDeviceName()).isEqualTo("new-name");
+    assertThat(existing.getPlatform()).isEqualTo("ANDROID");
+    assertThat(existing.getPushToken()).isEqualTo("new-push");
+    assertThat(existing.getPublicKey()).isEqualTo("newkey".getBytes());
+    assertThat(existing.getCreatedAt()).isEqualTo(originalCreatedAt);
+    assertThat(existing.getUpdatedAt()).isNotNull();
+  }
+
+  @Test
+  void registerDeviceUpdateWithoutPublicKeyKeepsExistingKey() {
+    Device existing = new Device(DEVICE_ID, OWNER, "old", "OLD");
+    byte[] originalKey = "oldkey".getBytes();
+    existing.setPublicKey(originalKey);
+    when(devices.findById(DEVICE_ID)).thenReturn(Mono.just(existing));
+    when(devices.save(any(Device.class)))
+        .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+
+    controller
+        .registerDevice(
+            new IdentityController.DeviceRequest(
+                DEVICE_ID, "new-name", "ANDROID", "new-push", null))
+        .block();
+
+    assertThat(existing.getPublicKey()).isEqualTo(originalKey);
+  }
+
+  @Test
+  void ensureUserExistsSwallowsDuplicateInsertRace() {
+    when(users.findById(OWNER)).thenReturn(Mono.empty());
+    when(users.save(any(User.class)))
+        .thenReturn(Mono.error(new DataIntegrityViolationException("duplicate key")));
+    when(settings.findById(OWNER)).thenReturn(Mono.empty());
+    when(settings.save(any(ContactSettings.class)))
+        .thenAnswer(invocation -> Mono.just(invocation.getArgument(0)));
+
+    var response =
+        controller
+            .updateSettings(new IdentityController.ContactSettingsRequest(true))
+            .block();
+
+    assertThat(response.getStatusCode().value()).isEqualTo(200);
+    assertThat(response.getBody().mutualApproval()).isTrue();
   }
 }

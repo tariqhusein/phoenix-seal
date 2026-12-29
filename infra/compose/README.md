@@ -9,14 +9,19 @@ Local dependencies for PhoenixSeal development.
 | Postgres | `localhost:5432` | Creates `phoenixseal`, `keycloak`, and per-service DBs |
 | Redis | `localhost:6379` | Presence/cache support |
 | Redpanda (Kafka API) | `localhost:9092` | Kafka-compatible event broker |
+| Redpanda (PandaProxy) | `localhost:18082` | REST proxy; moved off 8082 to keep it free for user-service |
 | Redpanda Admin | `localhost:9644` | Admin/health endpoint |
-| Redpanda Console | `http://localhost:8089` | Topic/message UI |
+| Redpanda Console | `http://localhost:8089` | Topic/message UI (`--profile console`) |
 | Keycloak | `http://localhost:8088` | Admin: `admin/admin` (dev default) |
 | MinIO API | `http://localhost:9000` | S3-compatible object storage |
 | MinIO Console | `http://localhost:9001` | `minioadmin/minioadmin` (dev default) |
 | **Gateway** | `http://localhost:8080` | API Gateway (routes to all services) |
+| **Key Service** | `http://localhost:8081` | Public key bundles and pre-keys |
 | **User Service** | `http://localhost:8082` | User/device/contact management |
 | **Presence Service** | `http://localhost:8083` | Device heartbeats, presence queries |
+| **Message Service** | `http://localhost:8084` | Send/history/receipts |
+| **Conversation Service** | `http://localhost:8085` | Conversations, participants, record requests |
+| **Retention Worker** | `http://localhost:8087` | Admin retention triggers |
 | **Media Service** | `http://localhost:8090` | Presigned media URLs, metadata, blob deletion |
 
 ## Keycloak Configuration
@@ -104,17 +109,35 @@ podman compose -f infra/compose/docker-compose.yml down -v
 - If ports conflict, update `infra/compose/.env`.
 - Redpanda is used as a Kafka-compatible broker for local development.
 - Keycloak realm is imported on first startup; subsequent startups use the persisted database.
+- **Maven Central 429s during image builds**: repeated cold builds can get rate-limited
+  (`status code: 429`). Set `MAVEN_CENTRAL_MIRROR=https://maven-central.storage-download.googleapis.com/maven2`
+  in `infra/compose/.env` (or the environment) to build through Google's Central mirror.
+  `COMPOSE_PARALLEL_LIMIT=1` serializes image builds to reduce the request burst.
 
 ## Service Endpoints (via Gateway)
 
-All service endpoints are accessed through the Gateway at `http://localhost:8080`:
+All user-facing endpoints are accessed through the Gateway at `http://localhost:8080`.
+More-specific routes are matched before general ones (e.g. presence heartbeat wins over
+the key-service `/api/v1/users/**` route):
 
-| Service | Base Path | Description |
+| Service | Path | Description |
 |---|---|---|
-| Key Service | `/api/v1/users/**` | Key bundles, pre-keys |
-| User Service | `/api/v1/me/**` | Current user profile |
-| Presence Service | `/api/v1/devices/**` | Device heartbeats |
-| Presence Service | `/api/v1/users/**/presence` | User presence queries |
-| Presence Service | `/api/v1/contacts/presence` | Contacts presence list |
-| Message Service | `/api/v1/messages` | Send/receive messages |
-| Message Service | `/api/v1/conversations/**` | Conversation management |
+| Presence Service | `PUT /api/v1/devices/{deviceId}/heartbeat` | Device heartbeat |
+| Presence Service | `GET /api/v1/users/{userId}/presence` | User presence (self/ACCEPTED contacts) |
+| Presence Service | `GET /api/v1/contacts/presence` | Paginated contacts presence |
+| User Service | `/api/v1/me/**` | Current user identity, profile, contact settings |
+| User Service | `/api/v1/contacts/**` | Contact requests (add/accept/decline/remove) |
+| User Service | `/api/v1/blocks/**` | Block list management |
+| User Service | `/api/v1/devices/**` | Device registration |
+| Key Service | `/api/v1/users/{userId}/devices/**` | Key bundle publish/fetch |
+| Message Service | `POST /api/v1/messages` | Send (idempotent, per-device envelopes) |
+| Message Service | `GET /api/v1/conversations/{id}/messages` | Keyset history + long-poll |
+| Message Service | `/api/v1/receipts` + `/api/v1/messages/{id}/{seq}/status` | Delivery/read receipts, status |
+| Conversation Service | `/api/v1/conversations/**` | Conversations, participants, retention policy, record requests |
+| Media Service | `/api/v1/media/**` | Presigned upload/confirm/download (blob bytes go direct to MinIO) |
+| Gateway | `GET /ws` | Realtime WebSocket (bearer token in handshake) |
+
+Internal/admin surfaces are deliberately NOT routed through the gateway:
+`/internal/**` (user/key/message/media services, requires `X-Internal-Requester`) and
+`/admin/retention/run` (retention-worker). See `e2e/http/README.md` for the runnable
+end-to-end suite.

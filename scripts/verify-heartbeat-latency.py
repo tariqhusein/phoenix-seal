@@ -27,15 +27,26 @@ from typing import Any
 
 import requests
 import psycopg2
+
+# Windows consoles default to legacy code pages (e.g. cp1252) that cannot encode
+# the check marks printed by the verification summary.
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 from psycopg2.extras import RealDictCursor
 
 
 # Configuration
+# Measured endpoints use 127.0.0.1 (not "localhost") so Windows clients skip the
+# ~2s IPv6 ::1 connect timeout before falling back to IPv4. Keycloak keeps
+# "localhost" because the gateway validates the token issuer, which Keycloak
+# derives from the request host.
 KEYCLOAK_URL = "http://localhost:8088"
-GATEWAY_URL = "http://localhost:8080"
-PRESENCE_URL = "http://localhost:8083"
-USER_SERVICE_URL = "http://localhost:8082"
-PROMETHEUS_URL = "http://localhost:8083/actuator/prometheus"
+GATEWAY_URL = "http://127.0.0.1:8080"
+PRESENCE_URL = "http://127.0.0.1:8083"
+USER_SERVICE_URL = "http://127.0.0.1:8082"
+PROMETHEUS_URL = "http://127.0.0.1:8083/actuator/prometheus"
 
 # Keycloak config
 REALM = "phoenixseal"
@@ -46,12 +57,16 @@ TEST_PASSWORD = "password"
 
 # Database config
 USER_DB_CONFIG = {
-    "host": "localhost",
+    "host": "127.0.0.1",
     "port": 5432,
     "database": "phoenixseal_user",
     "user": "phoenixseal",
     "password": "phoenixseal",
 }
+
+# Keep-alive session: per-request TCP connects through the container runtime's
+# port forwarding add tens of ms on Windows and would skew the latency targets.
+http_session = requests.Session()
 
 
 @dataclass
@@ -147,7 +162,7 @@ def send_heartbeat(token: str, device_id: str, ttl_seconds: int = 60) -> float:
     payload = {"ttlSeconds": ttl_seconds}
 
     start = time.perf_counter()
-    resp = requests.put(url, headers=headers, json=payload, timeout=10)
+    resp = http_session.put(url, headers=headers, json=payload, timeout=10)
     elapsed_ms = (time.perf_counter() - start) * 1000
 
     if resp.status_code != 204:
@@ -283,7 +298,11 @@ def main() -> int:
 
     try:
         # Wait for services
-        if not wait_for_service(f"{KEYCLOAK_URL}/health/ready", "Keycloak"):
+        # Keycloak 26 serves /health on its management port, which the compose stack
+        # does not map; the realm's OIDC discovery document is the readiness probe.
+        if not wait_for_service(
+            f"{KEYCLOAK_URL}/realms/{REALM}/.well-known/openid-configuration", "Keycloak"
+        ):
             return 1
         if not wait_for_service(f"{GATEWAY_URL}/actuator/health", "Gateway"):
             return 1

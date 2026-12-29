@@ -1,0 +1,173 @@
+### ============================================================================
+### PhoenixSeal local E2E: 00 - Health and authentication
+###
+### Run this file first. It collects Keycloak access tokens for alice, bob, charlie
+### and a service client into IntelliJ global variables used by the later files:
+###   alice_token, bob_token, charlie_token, service_token
+###
+### Environment: select "local" in the HTTP Client run configuration.
+### Dev credentials below are the local compose defaults, never production secrets.
+### ============================================================================
+
+### 0.1 Gateway health
+GET {{gatewayUrl}}/actuator/health
+
+> {%
+    client.test("gateway is UP", function() {
+        client.assert(response.status === 200, "expected 200, got " + response.status);
+        client.assert(response.body.status === "UP", "gateway status is " + response.body.status);
+    });
+%}
+
+### 0.2 Direct service health checks (supporting verification, not user traffic)
+GET {{keyServiceUrl}}/actuator/health
+
+> {%
+    client.test("key-service is UP", function() {
+        client.assert(response.status === 200, "expected 200");
+        client.assert(response.body.status === "UP", "key-service status is " + response.body.status);
+    });
+%}
+
+### 0.3 Direct service health checks: user-service
+GET {{userServiceUrl}}/actuator/health
+
+> {%
+    client.test("user-service is UP", function() {
+        client.assert(response.status === 200, "expected 200");
+        client.assert(response.body.status === "UP", "user-service status is " + response.body.status);
+    });
+%}
+
+### 0.4 Direct service health checks: presence-service
+GET {{presenceServiceUrl}}/actuator/health
+
+> {%
+    client.test("presence-service is UP", function() {
+        client.assert(response.status === 200, "expected 200");
+        client.assert(response.body.status === "UP", "presence-service status is " + response.body.status);
+    });
+%}
+
+### 0.5 Direct service health checks: conversation-service
+GET {{conversationServiceUrl}}/actuator/health
+
+> {%
+    client.test("conversation-service is UP", function() {
+        client.assert(response.status === 200, "expected 200");
+        client.assert(response.body.status === "UP", "conversation-service status is " + response.body.status);
+    });
+%}
+
+### 0.6 Direct service health checks: message-service
+GET {{messageServiceUrl}}/actuator/health
+
+> {%
+    client.test("message-service is UP", function() {
+        client.assert(response.status === 200, "expected 200");
+        client.assert(response.body.status === "UP", "message-service status is " + response.body.status);
+    });
+%}
+
+### 0.7 Direct service health checks: media-service
+GET {{mediaServiceUrl}}/actuator/health
+
+> {%
+    client.test("media-service is UP", function() {
+        client.assert(response.status === 200, "expected 200");
+        client.assert(response.body.status === "UP", "media-service status is " + response.body.status);
+    });
+%}
+
+### 0.8 Direct service health checks: retention-worker
+GET {{retentionWorkerUrl}}/actuator/health
+
+> {%
+    client.test("retention-worker is UP", function() {
+        client.assert(response.status === 200, "expected 200");
+        client.assert(response.body.status === "UP", "retention-worker status is " + response.body.status);
+    });
+%}
+
+### 0.9 Alice token (password grant, Keycloak)
+# @name aliceToken
+POST {{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id={{clientId}}&client_secret={{clientSecret}}&username=alice&password={{userPassword}}
+
+> {%
+    client.global.set("alice_token", response.body.access_token);
+    // Per-run suffix so message clientMessageIds never collide across reruns.
+    client.global.set("run_id", String(Date.now()));
+    client.test("alice token issued", function() {
+        client.assert(response.status === 200, "expected 200, got " + response.status);
+        client.assert(!!response.body.access_token, "missing access_token");
+    });
+%}
+
+### 0.10 Bob token
+# @name bobToken
+POST {{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id={{clientId}}&client_secret={{clientSecret}}&username=bob&password={{userPassword}}
+
+> {%
+    client.global.set("bob_token", response.body.access_token);
+    client.test("bob token issued", function() {
+        client.assert(response.status === 200, "expected 200, got " + response.status);
+        client.assert(!!response.body.access_token, "missing access_token");
+    });
+%}
+
+### 0.11 Charlie token
+# @name charlieToken
+POST {{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id={{clientId}}&client_secret={{clientSecret}}&username=charlie&password={{userPassword}}
+
+> {%
+    client.global.set("charlie_token", response.body.access_token);
+    client.test("charlie token issued", function() {
+        client.assert(response.status === 200, "expected 200, got " + response.status);
+        client.assert(!!response.body.access_token, "missing access_token");
+    });
+%}
+
+### 0.12 Service token (client credentials) - used for /ws rejection checks
+# @name serviceToken
+POST {{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&client_id={{userServiceClientId}}&client_secret={{userServiceClientSecret}}
+
+> {%
+    client.global.set("service_token", response.body.access_token);
+    client.test("service token issued", function() {
+        client.assert(response.status === 200, "expected 200, got " + response.status);
+        client.assert(!!response.body.access_token, "missing access_token");
+    });
+%}
+
+### 0.13 Unauthenticated gateway request is rejected
+GET {{gatewayUrl}}/api/v1/me
+
+> {%
+    client.test("missing token is 401", function() {
+        client.assert(response.status === 401, "expected 401, got " + response.status);
+        client.assert(response.body.code === "UNAUTHENTICATED", "unexpected code " + response.body.code);
+    });
+%}
+
+### 0.14 Malformed bearer token is rejected
+GET {{gatewayUrl}}/api/v1/me
+Authorization: Bearer not-a-real-jwt
+
+> {%
+    client.test("malformed token is 401", function() {
+        client.assert(response.status === 401, "expected 401, got " + response.status);
+        client.assert(response.body.code === "INVALID_TOKEN", "unexpected code " + response.body.code);
+    });
+%}

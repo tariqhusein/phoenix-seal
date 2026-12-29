@@ -3,12 +3,20 @@ package io.phoenixseal.user.model;
 import java.time.Instant;
 import java.util.UUID;
 import org.springframework.data.annotation.Id;
+import org.springframework.data.annotation.Transient;
+import org.springframework.data.domain.Persistable;
 import org.springframework.data.relational.core.mapping.Column;
 import org.springframework.data.relational.core.mapping.Table;
 
-/** Device entity. */
+/**
+ * Device entity.
+ *
+ * <p>The primary key is assigned by the caller, so Spring Data R2dbc cannot tell inserts from
+ * updates by inspecting the id. Implementing {@link Persistable} with an explicit new-entity flag
+ * makes {@code save()} insert fresh devices instead of silently updating zero rows.
+ */
 @Table("devices")
-public class Device {
+public class Device implements Persistable<UUID> {
 
   @Id
   @Column("device_id")
@@ -38,6 +46,9 @@ public class Device {
   @Column("last_seen_at")
   private Instant lastSeenAt;
 
+  /** Marks entities created in application code (row mapping leaves this false). */
+  @Transient private boolean fresh;
+
   /** Creates an empty device for persistence mapping. */
   public Device() {}
 
@@ -56,6 +67,17 @@ public class Device {
     this.platform = platform;
     this.createdAt = Instant.now();
     this.updatedAt = Instant.now();
+    this.fresh = true;
+  }
+
+  @Override
+  public UUID getId() {
+    return deviceId;
+  }
+
+  @Override
+  public boolean isNew() {
+    return fresh;
   }
 
   public UUID getDeviceId() {

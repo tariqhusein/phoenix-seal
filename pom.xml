@@ -7,7 +7,8 @@
 
     <groupId>io.phoenixseal</groupId>
     <artifactId>phoenix-seal-platform</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <!-- Fixed build-descriptor version. This parent is not an independently released product. -->
+    <version>1.0.0</version>
     <packaging>pom</packaging>
 
     <name>PhoenixSeal Platform</name>
@@ -19,7 +20,7 @@
         <maven.compiler.parameters>true</maven.compiler.parameters>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 
-        <spring-boot.version>4.2.0</spring-boot.version>
+        <spring-boot.version>4.2.1</spring-boot.version>
         <spring-cloud.version>2026.0.1</spring-cloud.version>
         <lombok.version>1.18.48</lombok.version>
         <resilience4j.version>2.4.0</resilience4j.version>
@@ -125,14 +126,17 @@
         <repository>
             <id>github</id>
             <name>GitHub Packages</name>
-            <url>https://maven.pkg.github.io/tariqhusein/phoenix-seal</url>
+            <url>https://maven.pkg.github.com/tariqhusein/phoenix-seal</url>
         </repository>
         <snapshotRepository>
             <id>github</id>
             <name>GitHub Packages Snapshots</name>
-            <url>https://maven.pkg.github.io/tariqhusein/phoenix-seal</url>
+            <url>https://maven.pkg.github.com/tariqhusein/phoenix-seal</url>
         </snapshotRepository>
     </distributionManagement>
+
+    <!-- Allow reactor builds and external consumers to resolve published internal modules:
+         see the github-packages profile below. -->
 
     <build>
         <pluginManagement>
@@ -142,6 +146,14 @@
                     <groupId>org.springframework.boot</groupId>
                     <artifactId>spring-boot-maven-plugin</artifactId>
                     <version>${spring-boot.version}</version>
+                    <executions>
+                        <execution>
+                            <id>repackage</id>
+                            <goals>
+                                <goal>repackage</goal>
+                            </goals>
+                        </execution>
+                    </executions>
                 </plugin>
 
                 <plugin>
@@ -258,6 +270,7 @@
                                     <arg>--pinentry-mode</arg>
                                     <arg>loopback</arg>
                                 </gpgArguments>
+                                <passphrase>${env.GPG_PASSPHRASE}</passphrase>
                             </configuration>
                         </execution>
                     </executions>
@@ -297,6 +310,27 @@
     </build>
 
     <profiles>
+        <!-- GitHub Packages hosts this project's released artifacts. It requires
+             authentication even for reads, so it is only activated on demand:
+             anonymous builds (Docker image builds, CI) resolve everything from
+             Maven Central and the local reactor instead of collecting 401s. -->
+        <profile>
+            <id>github-packages</id>
+            <repositories>
+                <repository>
+                    <id>github</id>
+                    <name>GitHub Packages</name>
+                    <url>https://maven.pkg.github.com/tariqhusein/phoenix-seal</url>
+                    <releases>
+                        <enabled>true</enabled>
+                    </releases>
+                    <snapshots>
+                        <enabled>false</enabled>
+                    </snapshots>
+                </repository>
+            </repositories>
+        </profile>
+
         <profile>
             <id>sonar</id>
 

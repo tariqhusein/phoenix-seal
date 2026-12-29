@@ -4,6 +4,8 @@ target/
 *.log
 hs_err_pid*
 replay_pid*
+settings.xml
+toolchains.xml
 
 # Maven wrapper jar should be committed
 !.mvn/wrapper/maven-wrapper.jar

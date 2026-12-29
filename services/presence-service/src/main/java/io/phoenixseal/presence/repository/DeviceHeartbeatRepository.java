@@ -3,6 +3,7 @@ package io.phoenixseal.presence.repository;
 import io.phoenixseal.presence.model.DeviceHeartbeat;
 import java.time.Instant;
 import java.util.UUID;
+import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
 import org.springframework.data.r2dbc.repository.R2dbcRepository;
 import org.springframework.data.repository.query.Param;
@@ -16,6 +17,7 @@ import reactor.core.publisher.Mono;
 public interface DeviceHeartbeatRepository extends R2dbcRepository<DeviceHeartbeat, UUID> {
 
   /** Upserts a heartbeat record. Inserts new or updates existing record for the device. */
+  @Modifying
   @Query(
       """
       INSERT INTO device_heartbeat (device_id, user_id, received_at, ttl_seconds, created_at, updated_at)
@@ -58,11 +60,18 @@ public interface DeviceHeartbeatRepository extends R2dbcRepository<DeviceHeartbe
       """)
   Flux<UUID> findUsersWithValidHeartbeats(@Param("now") Instant now);
 
-  /** Gets the maximum received_at for a user (used for lastSeenAt when offline). */
-  @Query("SELECT MAX(received_at) FROM device_heartbeat WHERE user_id = :userId")
-  Mono<Instant> findMaxReceivedAtByUserId(@Param("userId") UUID userId);
+  /**
+   * Gets the most recent heartbeat row for a user (used for lastSeenAt when offline). Returns an
+   * entity instead of a scalar aggregate: Spring Data R2DBC cannot map a null scalar row (a user
+   * with no heartbeats) into {@code Mono<Instant>}, while an empty entity result completes the
+   * mono empty.
+   */
+  @Query(
+      "SELECT * FROM device_heartbeat WHERE user_id = :userId ORDER BY received_at DESC LIMIT 1")
+  Mono<DeviceHeartbeat> findLatestByUserId(@Param("userId") UUID userId);
 
   /** Deletes expired heartbeats (cleanup). */
+  @Modifying
   @Query(
       """
       DELETE FROM device_heartbeat

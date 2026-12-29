@@ -42,4 +42,16 @@ class UserModelTest {
     assertThat(user.getCreatedAt()).isEqualTo(timestamp);
     assertThat(user.getUpdatedAt()).isEqualTo(timestamp);
   }
+
+  @Test
+  void userExposesIdAndFreshFlag() {
+    UUID userId = UUID.randomUUID();
+
+    User fresh = new User(userId, "alice", "Alice");
+    User mapped = new User();
+
+    assertThat(fresh.getId()).isEqualTo(userId);
+    assertThat(fresh.isNew()).isTrue();
+    assertThat(mapped.isNew()).isFalse();
+  }
 }

@@ -212,7 +212,7 @@ public class MediaService {
       }
       throw storageUnavailable();
     } catch (Exception e) {
-      throw storageUnavailable();
+      throw storageUnavailable(e);
     }
 
     long actualSize = stat.size();
@@ -278,7 +278,7 @@ public class MediaService {
       }
       throw storageUnavailable();
     } catch (Exception e) {
-      throw storageUnavailable();
+      throw storageUnavailable(e);
     }
 
     String url = presign(Method.GET, attachment.getCiphertextRef(), downloadTtlSeconds);
@@ -351,7 +351,7 @@ public class MediaService {
     try {
       bucketInitializer.ensureProvisioned();
     } catch (Exception e) {
-      throw storageUnavailable();
+      throw storageUnavailable(e);
     }
   }
 
@@ -365,7 +365,7 @@ public class MediaService {
               .expiry((int) ttlSeconds, TimeUnit.SECONDS)
               .build());
     } catch (Exception e) {
-      throw storageUnavailable();
+      throw storageUnavailable(e);
     }
   }
 
@@ -378,7 +378,7 @@ public class MediaService {
               .source(CopySource.builder().bucket(bucketName).object(sourceKey).build())
               .build());
     } catch (Exception e) {
-      throw storageUnavailable();
+      throw storageUnavailable(e);
     }
   }
 
@@ -407,10 +407,10 @@ public class MediaService {
       if (!"NoSuchKey".equals(code)
           && !"NoSuchObject".equals(code)
           && !"NoSuchBucket".equals(code)) {
-        throw storageUnavailable();
+        throw storageUnavailable(e);
       }
     } catch (Exception e) {
-      throw storageUnavailable();
+      throw storageUnavailable(e);
     }
   }
 
@@ -433,6 +433,14 @@ public class MediaService {
   private static RequestRejectedException storageUnavailable() {
     return new RequestRejectedException(
         503, "service-unavailable", "Object storage is unavailable", null);
+  }
+
+  private static RequestRejectedException storageUnavailable(Exception cause) {
+    log.warn(
+        "Object storage operation failed: {}: {}",
+        cause.getClass().getSimpleName(),
+        cause.getMessage());
+    return storageUnavailable();
   }
 
   private static RequestRejectedException validationFailed(List<ProblemField> errors) {

@@ -2,7 +2,6 @@ package io.phoenixseal.gateway.realtime;
 
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.retry.annotation.Retry;
-import io.github.resilience4j.timelimiter.annotation.TimeLimiter;
 import java.util.UUID;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.http.ResponseEntity;
@@ -28,7 +27,6 @@ public interface UserServiceClient {
   @GetMapping("/internal/contacts/{targetUserId}/status")
   @CircuitBreaker(name = "userService")
   @Retry(name = "userService")
-  @TimeLimiter(name = "userService")
   ResponseEntity<ContactStatusResponse> getContactStatus(
       @PathVariable("targetUserId") UUID targetUserId,
       @RequestHeader("X-Internal-Requester") String viewerUserId);
@@ -42,7 +40,6 @@ public interface UserServiceClient {
   @GetMapping("/internal/devices/{deviceId}")
   @CircuitBreaker(name = "userService")
   @Retry(name = "userService")
-  @TimeLimiter(name = "userService")
   ResponseEntity<DeviceInfoResponse> getDeviceInfo(@PathVariable("deviceId") UUID deviceId);
 
   /** Contact relationship status response. */

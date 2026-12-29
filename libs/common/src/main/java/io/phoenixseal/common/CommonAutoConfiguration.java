@@ -1,10 +1,12 @@
 package io.phoenixseal.common;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.phoenixseal.common.web.CorrelationIdOncePerRequestFilter;
 import io.phoenixseal.common.web.UserContextHandlerInterceptor;
 import io.phoenixseal.common.web.UserContextWebFilter;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
@@ -19,10 +21,33 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  *   <li>Registers {@link UserContextWebFilter} for WebFlux applications</li>
  *   <li>Registers {@link UserContextHandlerInterceptor} for Spring MVC applications</li>
  *   <li>Registers {@link CorrelationIdOncePerRequestFilter} for servlet applications</li>
+ *   <li>Provides a Jackson 2 {@link ObjectMapper} bean (Spring Boot 4 only autoconfigures
+ *       Jackson 3, but the services serialize with Jackson 2)</li>
  * </ul>
  */
 @AutoConfiguration
 public class CommonAutoConfiguration {
+
+  /**
+   * Jackson 2 mapper for services that inject {@code com.fasterxml.jackson.databind.ObjectMapper}.
+   * Spring Boot 4 autoconfigures Jackson 3 instead, so the Jackson 2 bean is defined here. A
+   * service-defined bean (for example the gateway's) always wins.
+   */
+  @Configuration
+  @ConditionalOnClass(name = "com.fasterxml.jackson.databind.ObjectMapper")
+  static class Jackson2Config {
+
+    /**
+     * Creates the shared Jackson 2 mapper, backing off when the application defines its own.
+     *
+     * @return a Jackson 2 ObjectMapper with classpath modules registered
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public ObjectMapper objectMapper() {
+      return new ObjectMapper().findAndRegisterModules();
+    }
+  }
 
   @Configuration
   @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.REACTIVE)

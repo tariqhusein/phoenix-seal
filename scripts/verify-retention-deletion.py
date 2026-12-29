@@ -37,17 +37,19 @@ import uuid
 import psycopg2
 from kafka import KafkaConsumer
 
+# Use 127.0.0.1 (not "localhost"): on Windows, localhost resolves to ::1 first,
+# which Podman does not forward, adding a ~2s connect timeout per request.
 MESSAGE_DB_CONFIG = {
-    "host": "localhost",
+    "host": "127.0.0.1",
     "port": 5432,
     "database": "phoenixseal_message",
     "user": "phoenixseal",
     "password": "phoenixseal",
 }
 
-KAFKA_BOOTSTRAP = "localhost:9092"
+KAFKA_BOOTSTRAP = "127.0.0.1:9092"
 DELETED_TOPIC = "message.deleted.v1"
-RETENTION_RUN_URL = "http://localhost:8087/admin/retention/run"
+RETENTION_RUN_URL = "http://127.0.0.1:8087/admin/retention/run"
 SENDER = "00000000-0000-4000-8000-000000000111"
 DEVICE = "00000000-0000-4000-8000-000000000111"
 TTL_DAYS = 7
@@ -94,7 +96,17 @@ def insert_test_messages(conversation_id: str) -> dict[str, int]:
     """Insert two expired and one unexpired TIME_BASED message; return seq by role."""
     conn = psycopg2.connect(**MESSAGE_DB_CONFIG)
     seqs = {"expired_a": 100, "expired_b": 101, "kept": 102}
-    envelopes = "[]"
+    # The schema requires 1-100 envelopes per message; one synthetic envelope
+    # keeps the check constraint satisfied.
+    envelopes = json.dumps(
+        [
+            {
+                "recipientDeviceId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                "ciphertext": "Y2lwaGVydGV4dC12ZXJpZnk=",
+                "keyMetadata": {"scheme": "signal-v1", "kId": 1},
+            }
+        ]
+    )
     request_hash = "a" * 64
     try:
         with conn.cursor() as cur:
@@ -215,8 +227,8 @@ def main() -> int:
 
     if args.start_stack:
         start_stack()
-    wait_for_port("localhost", 5432, "Postgres")
-    wait_for_port("localhost", 9092, "Redpanda")
+    wait_for_port("127.0.0.1", 5432, "Postgres")
+    wait_for_port("127.0.0.1", 9092, "Redpanda")
 
     conversation_id = str(uuid.uuid4())
     insert_test_messages(conversation_id)

@@ -1,15 +1,17 @@
 package io.phoenixseal.conversation.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
-import jakarta.validation.constraints.NotNull;
+import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
+import lombok.NoArgsConstructor;
 
 /**
  * Retention policy for a conversation.
@@ -22,16 +24,14 @@ import lombok.EqualsAndHashCode;
     visible = true
 )
 @JsonSubTypes({
-    @JsonSubTypes.Type(value = RetentionPolicy.DefaultRetentionPolicy.class,
-            name = "DEFAULT"),
-    @JsonSubTypes.Type(value = RetentionPolicy.TimeBasedRetentionPolicy.class,
-            name = "TIME_BASED"),
-    @JsonSubTypes.Type(value = RetentionPolicy.MessageCountRetentionPolicy.class,
-            name = "MESSAGE_COUNT")
+    @JsonSubTypes.Type(value = RetentionPolicy.DefaultRetentionPolicy.class, name = "DEFAULT"),
+    @JsonSubTypes.Type(value = RetentionPolicy.TimeBasedRetentionPolicy.class, name = "TIME_BASED"),
+    @JsonSubTypes.Type(value = RetentionPolicy.MessageCountRetentionPolicy.class, name = "MESSAGE_COUNT")
 })
 @JsonIgnoreProperties(ignoreUnknown = true)
 public abstract class RetentionPolicy {
 
+    /** Discriminator mirrored into JSON as the "type" property. */
     @JsonProperty("type")
     protected Type type;
 
@@ -59,10 +59,30 @@ public abstract class RetentionPolicy {
         this.type = type;
     }
 
+    public Type getType() {
+        return type;
+    }
+
+    public void setType(Type type) {
+        this.type = type;
+    }
+
+    /**
+     * Legacy alias for {@link #getType()}; hidden from Jackson to avoid duplicate output.
+     *
+     * @return the policy type
+     */
+    @JsonIgnore
     public Type getRetentionType() {
         return type;
     }
 
+    /**
+     * Legacy alias for {@link #setType(Type)}; hidden from Jackson.
+     *
+     * @param retentionType the policy type
+     */
+    @JsonIgnore
     public void setRetentionType(Type retentionType) {
         this.type = retentionType;
     }
@@ -70,14 +90,12 @@ public abstract class RetentionPolicy {
     /**
      * Default policy - no automatic deletion.
      */
-    @Data
-    @Builder
     @JsonIgnoreProperties(ignoreUnknown = true)
-    @EqualsAndHashCode(callSuper = false)
     public static class DefaultRetentionPolicy extends RetentionPolicy {
-        @NotNull
-        @Builder.Default
-        private Type retentioType = Type.DEFAULT;
+
+        public DefaultRetentionPolicy() {
+            super(Type.DEFAULT);
+        }
     }
 
     /**
@@ -85,12 +103,11 @@ public abstract class RetentionPolicy {
      */
     @Data
     @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
     @JsonIgnoreProperties(ignoreUnknown = true)
     @EqualsAndHashCode(callSuper = false)
     public static class TimeBasedRetentionPolicy extends RetentionPolicy {
-        @NotNull
-        @Builder.Default
-        private Type retentionType = Type.TIME_BASED;
 
         @Min(value = 1, message = "ttlDays must be at least 1")
         @Max(value = 365, message = "ttlDays must be at most 365")
@@ -103,12 +120,11 @@ public abstract class RetentionPolicy {
      */
     @Data
     @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
     @JsonIgnoreProperties(ignoreUnknown = true)
     @EqualsAndHashCode(callSuper = false)
     public static class MessageCountRetentionPolicy extends RetentionPolicy {
-        @NotNull
-        @Builder.Default
-        private Type retentionType = Type.MESSAGE_COUNT;
 
         @Min(value = 100, message = "maxMessages must be at least 100")
         @Max(value = 10000, message = "maxMessages must be at most 10000")
@@ -122,7 +138,7 @@ public abstract class RetentionPolicy {
      * @return the default retention policy
      */
     public static RetentionPolicy defaultPolicy() {
-        return DefaultRetentionPolicy.builder().build();
+        return new DefaultRetentionPolicy();
     }
 
     /**
@@ -132,9 +148,10 @@ public abstract class RetentionPolicy {
      * @return the time-based retention policy
      */
     public static RetentionPolicy timeBased(int ttlDays) {
-        return TimeBasedRetentionPolicy.builder()
-                .ttlDays(ttlDays)
-                .build();
+        TimeBasedRetentionPolicy policy =
+            TimeBasedRetentionPolicy.builder().ttlDays(ttlDays).build();
+        policy.setType(Type.TIME_BASED);
+        return policy;
     }
 
     /**
@@ -144,8 +161,9 @@ public abstract class RetentionPolicy {
      * @return the message count-based retention policy
      */
     public static RetentionPolicy messageCount(int maxMessages) {
-        return MessageCountRetentionPolicy.builder()
-                .maxMessages(maxMessages)
-                .build();
+        MessageCountRetentionPolicy policy =
+            MessageCountRetentionPolicy.builder().maxMessages(maxMessages).build();
+        policy.setType(Type.MESSAGE_COUNT);
+        return policy;
     }
 }

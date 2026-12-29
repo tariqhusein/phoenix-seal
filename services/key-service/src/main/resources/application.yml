@@ -2,7 +2,7 @@ spring:
   application:
     name: key-service
   datasource:
-    url: jdbc:postgresql://localhost:5432/key_db
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/phoenixseal_key}
     username: ${POSTGRES_USER:phoenixseal}
     password: ${POSTGRES_PASSWORD:phoenixseal}
     driver-class-name: org.postgresql.Driver
@@ -21,7 +21,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics,prometheus
   endpoint:
     health:
       probes:
