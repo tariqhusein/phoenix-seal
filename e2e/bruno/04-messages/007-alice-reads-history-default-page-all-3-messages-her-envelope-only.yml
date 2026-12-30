@@ -1,0 +1,41 @@
+info:
+  name: 4.7 Alice reads history (default page) -> all 3 messages, her envelope only
+  type: http
+  seq: 7
+
+http:
+  method: GET
+  url: "{{gatewayUrl}}/api/v1/conversations/{{conversation_id}}/messages"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("alice history page", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+            expect(res.body.conversationId === bru.getVar("conversation_id"),
+                "wrong conversationId").to.equal(true);
+            expect(res.body.messages.length === 3,
+                "expected 3 messages, got " + res.body.messages.length).to.equal(true);
+            expect(res.body.hasMore === false, "hasMore should be false").to.equal(true);
+            for (var i = 0; i < res.body.messages.length; i++) {
+                var m = res.body.messages[i];
+                expect(m.envelope !== null, "alice envelope missing on seq " + m.seq).to.equal(true);
+                expect(m.envelope.recipientDeviceId === bru.getEnvVar("aliceDevice"),
+                    "wrong envelope device on seq " + m.seq).to.equal(true);
+            }
+            expect(res.body.nextBeforeSeq === Number(bru.getVar("msg1_seq")),
+                "unexpected nextBeforeSeq").to.equal(true);
+            expect(res.body.nextAfterSeq === Number(bru.getVar("msg3_seq")),
+                "unexpected nextAfterSeq").to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

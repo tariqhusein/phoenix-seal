@@ -1,0 +1,17 @@
+info:
+  name: 01-user
+  type: folder
+  seq: 2
+
+request: {}
+
+docs:
+  content: |-
+    ============================================================================
+    PhoenixSeal local E2E: 01 - User service through the gateway
+    Profile, contact settings, contacts (incl. mutual approval), blocks, devices.
+
+    Prerequisite: run 00-health-and-auth first in the same collection run.
+    All requests here go through the gateway at {{gatewayUrl}}.
+    ============================================================================
+  type: text/markdown

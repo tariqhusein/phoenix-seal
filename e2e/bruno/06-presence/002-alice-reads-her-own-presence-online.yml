@@ -1,0 +1,31 @@
+info:
+  name: 6.2 Alice reads her own presence -> ONLINE
+  type: http
+  seq: 2
+
+http:
+  method: GET
+  url: "{{gatewayUrl}}/api/v1/users/{{aliceId}}/presence"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("alice sees herself ONLINE", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+            expect(res.body.userId === bru.getEnvVar("aliceId"), "wrong userId").to.equal(true);
+            expect(res.body.presence === "ONLINE",
+                "expected ONLINE, got " + res.body.presence).to.equal(true);
+            expect(res.body.lastSeenAt === null,
+                "lastSeenAt should be null while ONLINE").to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

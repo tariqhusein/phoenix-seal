@@ -1,0 +1,32 @@
+info:
+  name: "4.10 Keyset page: afterSeq = msg1 seq, limit=1 -> one message, hasMore=true"
+  type: http
+  seq: 10
+
+http:
+  method: GET
+  url: "{{gatewayUrl}}/api/v1/conversations/{{conversation_id}}/messages?afterSeq={{msg1_seq}}&limit=1"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("afterSeq limit=1 page", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+            expect(res.body.messages.length === 1, "expected 1 message").to.equal(true);
+            expect(res.body.messages[0].seq === Number(bru.getVar("msg2_seq")),
+                "expected message 2 only").to.equal(true);
+            expect(res.body.hasMore === true, "hasMore should be true").to.equal(true);
+            expect(res.body.nextAfterSeq === Number(bru.getVar("msg2_seq")),
+                "nextAfterSeq should be the last returned seq").to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

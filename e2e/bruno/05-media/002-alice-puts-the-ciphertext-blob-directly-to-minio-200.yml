@@ -1,0 +1,32 @@
+info:
+  name: 5.2 Alice PUTs the ciphertext blob directly to MinIO -> 200
+  type: http
+  seq: 2
+
+http:
+  method: PUT
+  url: "{{media_upload_url}}"
+  headers:
+    - name: Content-Type
+      value: application/octet-stream
+  body:
+    type: file
+    data:
+      - filePath: assets/sample-ciphertext.bin
+        contentType: application/octet-stream
+        selected: true
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("blob uploaded to object storage", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: false
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

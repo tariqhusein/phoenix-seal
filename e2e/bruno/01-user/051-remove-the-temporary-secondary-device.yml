@@ -1,0 +1,26 @@
+info:
+  name: 1.51 Remove the temporary secondary device
+  type: http
+  seq: 51
+
+http:
+  method: DELETE
+  url: "{{gatewayUrl}}/api/v1/devices/{{temp_device_id}}"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("temp device removed", function() {
+            expect(res.status === 204, "expected 204, got " + res.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

@@ -1,0 +1,28 @@
+info:
+  name: 5.11 Confirming the empty upload fails -> 400 validation-failed
+  type: http
+  seq: 11
+
+http:
+  method: POST
+  url: "{{gatewayUrl}}/api/v1/media/{{empty_media_id}}/confirm"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("confirm without blob is 400", function() {
+            expect(res.status === 400, "expected 400, got " + res.status).to.equal(true);
+            expect(res.body.code === "validation-failed",
+                "unexpected code " + res.body.code).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

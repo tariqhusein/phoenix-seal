@@ -1,0 +1,36 @@
+info:
+  name: 5.10 Confirm without uploading the blob -> 400 validation-failed
+  type: http
+  seq: 10
+
+http:
+  method: POST
+  url: "{{gatewayUrl}}/api/v1/media/upload"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |-
+      {
+        "conversationId": "{{conversation_id}}",
+        "sizeBytes": {{sampleMediaSizeBytes}}
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        bru.setVar("empty_media_id", res.body.mediaId);
+        test("second upload slot created", function() {
+            expect(res.status === 201, "expected 201, got " + res.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

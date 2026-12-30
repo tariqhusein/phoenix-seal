@@ -1,0 +1,24 @@
+info:
+  name: "0.3 Direct service health checks: user-service"
+  type: http
+  seq: 3
+
+http:
+  method: GET
+  url: "{{userServiceUrl}}/actuator/health"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("user-service is UP", function() {
+            expect(res.status === 200, "expected 200").to.equal(true);
+            expect(res.body.status === "UP", "user-service status is " + res.body.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

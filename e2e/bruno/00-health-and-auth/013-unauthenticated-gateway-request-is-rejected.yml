@@ -1,0 +1,24 @@
+info:
+  name: 0.13 Unauthenticated gateway request is rejected
+  type: http
+  seq: 13
+
+http:
+  method: GET
+  url: "{{gatewayUrl}}/api/v1/me"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("missing token is 401", function() {
+            expect(res.status === 401, "expected 401, got " + res.status).to.equal(true);
+            expect(res.body.code === "UNAUTHENTICATED", "unexpected code " + res.body.code).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

@@ -1,0 +1,29 @@
+info:
+  name: 1.4 Read alice profile after update
+  type: http
+  seq: 4
+
+http:
+  method: GET
+  url: "{{gatewayUrl}}/api/v1/me/profile"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("profile persisted", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+            expect(res.body.displayName === "Alice (local demo)", "unexpected displayName").to.equal(true);
+            expect(res.body.avatarUrl === "https://example.invalid/avatars/alice.png",
+                "unexpected avatarUrl").to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

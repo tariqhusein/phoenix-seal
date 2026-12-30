@@ -1,0 +1,47 @@
+info:
+  name: 4.4 Idempotency-Key header that disagrees with clientMessageId -> 400
+  type: http
+  seq: 4
+
+http:
+  method: POST
+  url: "{{gatewayUrl}}/api/v1/messages"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+    - name: Content-Type
+      value: application/json
+    - name: Idempotency-Key
+      value: something-else
+  body:
+    type: json
+    data: |-
+      {
+        "conversationId": "{{conversation_id}}",
+        "clientMessageId": "demo-msg-mismatch",
+        "contentType": "CIPHERTEXT",
+        "envelopes": [
+          {
+            "recipientDeviceId": "{{bobDevice}}",
+            "ciphertext": "c2VhdGVkLWNpcGhlcnRleHQtbWlzbeF0Y2g=",
+            "keyMetadata": { "scheme": "signal-v1", "kId": 2 }
+          }
+        ]
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("Idempotency-Key mismatch is 400", function() {
+            expect(res.status === 400, "expected 400, got " + res.status).to.equal(true);
+            expect(res.body.code === "validation-failed",
+                "unexpected code " + res.body.code).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

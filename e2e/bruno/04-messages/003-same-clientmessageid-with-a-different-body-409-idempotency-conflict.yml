@@ -1,0 +1,47 @@
+info:
+  name: 4.3 Same clientMessageId with a different body -> 409 idempotency-conflict
+  type: http
+  seq: 3
+
+http:
+  method: POST
+  url: "{{gatewayUrl}}/api/v1/messages"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+    - name: Content-Type
+      value: application/json
+    - name: Idempotency-Key
+      value: demo-msg-1-{{run_id}}
+  body:
+    type: json
+    data: |-
+      {
+        "conversationId": "{{conversation_id}}",
+        "clientMessageId": "demo-msg-1-{{run_id}}",
+        "contentType": "CIPHERTEXT",
+        "envelopes": [
+          {
+            "recipientDeviceId": "{{bobDevice}}",
+            "ciphertext": "ZGlmZmVyZW50LWNpcGhlcnRleHQtYm9keQ==",
+            "keyMetadata": { "scheme": "signal-v1", "kId": 2 }
+          }
+        ]
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("idempotency conflict is 409", function() {
+            expect(res.status === 409, "expected 409, got " + res.status).to.equal(true);
+            expect(res.body.code === "idempotency-conflict",
+                "unexpected code " + res.body.code).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

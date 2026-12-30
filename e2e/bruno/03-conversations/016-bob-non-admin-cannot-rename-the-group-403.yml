@@ -1,0 +1,32 @@
+info:
+  name: 3.14 Bob (non-admin) cannot rename the group -> 403
+  type: http
+  seq: 16
+
+http:
+  method: PATCH
+  url: "{{gatewayUrl}}/api/v1/conversations/{{group_conversation_id}}"
+  headers:
+    - name: Authorization
+      value: Bearer {{bob_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: "{ \"name\": \"Bob's Group\" }"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("non-admin group patch is 403", function() {
+            expect(res.status === 403, "expected 403, got " + res.status).to.equal(true);
+            expect(res.body.code === "NOT_ADMIN", "unexpected code " + res.body.code).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

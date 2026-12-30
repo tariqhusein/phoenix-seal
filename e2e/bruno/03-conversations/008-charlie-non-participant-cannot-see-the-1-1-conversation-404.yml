@@ -1,0 +1,28 @@
+info:
+  name: 3.6 Charlie (non-participant) cannot see the 1:1 conversation -> 404
+  type: http
+  seq: 8
+
+http:
+  method: GET
+  url: "{{gatewayUrl}}/api/v1/conversations/{{conversation_id}}"
+  headers:
+    - name: Authorization
+      value: Bearer {{charlie_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("non-participant gets 404 (no existence leak)", function() {
+            expect(res.status === 404, "expected 404, got " + res.status).to.equal(true);
+            expect(res.body.code === "NOT_PARTICIPANT" || res.body.code === "CONVERSATION_NOT_FOUND",
+                "unexpected code " + res.body.code).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

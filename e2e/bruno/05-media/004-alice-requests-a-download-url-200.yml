@@ -1,0 +1,30 @@
+info:
+  name: 5.4 Alice requests a download URL -> 200
+  type: http
+  seq: 4
+
+http:
+  method: GET
+  url: "{{gatewayUrl}}/api/v1/media/{{media_id}}"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        bru.setVar("media_download_url", res.body.presignedUrl);
+        test("download URL issued", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+            expect(res.body.presignedUrl.indexOf("http://localhost:9000/") === 0,
+                "download URL should use the public MinIO endpoint").to.equal(true);
+            expect(res.body.ttlSeconds > 0, "ttlSeconds should be positive").to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

@@ -1,0 +1,27 @@
+info:
+  name: 3.26 A second record request while approved is rejected -> 409
+  type: http
+  seq: 28
+
+http:
+  method: POST
+  url: "{{gatewayUrl}}/api/v1/conversations/{{conversation_id}}/record-request"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("duplicate record request is 409", function() {
+            expect(res.status === 409, "expected 409, got " + res.status).to.equal(true);
+            expect(res.body.code === "RECORD_ALREADY_APPROVED", "unexpected code " + res.body.code).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

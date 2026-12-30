@@ -1,0 +1,45 @@
+info:
+  name: 2.1 Publish Alice device key bundle -> 204
+  type: http
+  seq: 1
+
+http:
+  method: PUT
+  url: "{{gatewayUrl}}/api/v1/users/{{aliceId}}/devices/{{aliceDevice}}/keys"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |-
+      {
+        "registrationId": 1234,
+        "identityKey": "lSfuaoAUbm0v1SqOTYpDAyHtWafETHmCR//1lvgoyjQ=",
+        "signatureScheme": "xeddsa",
+        "signedPreKey": {
+          "keyId": 7,
+          "publicKey": "WHRpPgIjsSz4GnIcs7jKwVUuALbUfnL0X3dZLyW05BI=",
+          "signature": "PTgo2od/K8uXFTdCtYAMugeFBSUMyLdvIU5BnlX1nCi9k9ilPGhj/2cVIWqKJyAZaLX70aBDD3Ogr1tTGX9XAA=="
+        },
+        "oneTimePreKeys": [
+          { "keyId": 1, "publicKey": "lSfuaoAUbm0v1SqOTYpDAyHtWafETHmCR//1lvgoyjQ=" },
+          { "keyId": 2, "publicKey": "lSfuaoAUbm0v1SqOTYpDAyHtWafETHmCR//1lvgoyjQ=" }
+        ]
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("alice keys published", function() {
+            expect(res.status === 204, "expected 204, got " + res.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

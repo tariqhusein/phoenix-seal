@@ -1,0 +1,42 @@
+info:
+  name: 2.11 registrationId outside 1..16383 is rejected
+  type: http
+  seq: 11
+
+http:
+  method: PUT
+  url: "{{gatewayUrl}}/api/v1/users/{{aliceId}}/devices/{{aliceDevice}}/keys"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |-
+      {
+        "registrationId": 0,
+        "identityKey": "lSfuaoAUbm0v1SqOTYpDAyHtWafETHmCR//1lvgoyjQ=",
+        "signatureScheme": "xeddsa",
+        "signedPreKey": {
+          "keyId": 7,
+          "publicKey": "WHRpPgIjsSz4GnIcs7jKwVUuALbUfnL0X3dZLyW05BI=",
+          "signature": "PTgo2od/K8uXFTdCtYAMugeFBSUMyLdvIU5BnlX1nCi9k9ilPGhj/2cVIWqKJyAZaLX70aBDD3Ogr1tTGX9XAA=="
+        },
+        "oneTimePreKeys": []
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("registrationId 0 is 400", function() {
+            expect(res.status === 400, "expected 400, got " + res.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

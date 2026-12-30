@@ -1,0 +1,42 @@
+info:
+  name: 2.12 Short signed-prekey signature is rejected
+  type: http
+  seq: 12
+
+http:
+  method: PUT
+  url: "{{gatewayUrl}}/api/v1/users/{{aliceId}}/devices/{{aliceDevice}}/keys"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |-
+      {
+        "registrationId": 1234,
+        "identityKey": "lSfuaoAUbm0v1SqOTYpDAyHtWafETHmCR//1lvgoyjQ=",
+        "signatureScheme": "xeddsa",
+        "signedPreKey": {
+          "keyId": 7,
+          "publicKey": "WHRpPgIjsSz4GnIcs7jKwVUuALbUfnL0X3dZLyW05BI=",
+          "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        },
+        "oneTimePreKeys": []
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("short signature is 400", function() {
+            expect(res.status === 400, "expected 400, got " + res.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

@@ -1,0 +1,41 @@
+info:
+  name: 4.27 Unauthenticated send -> 401
+  type: http
+  seq: 27
+
+http:
+  method: POST
+  url: "{{gatewayUrl}}/api/v1/messages"
+  headers:
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |-
+      {
+        "conversationId": "{{conversation_id}}",
+        "clientMessageId": "demo-msg-anon",
+        "contentType": "CIPHERTEXT",
+        "envelopes": [
+          {
+            "recipientDeviceId": "{{bobDevice}}",
+            "ciphertext": "c2VhdGVkLWNpcGhlcnRleHQ=",
+            "keyMetadata": { "scheme": "signal-v1", "kId": 1 }
+          }
+        ]
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("unauthenticated send is 401", function() {
+            expect(res.status === 401, "expected 401, got " + res.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

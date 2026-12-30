@@ -1,0 +1,48 @@
+info:
+  name: 4.24 Duplicate recipient devices in one send -> 400 validation-failed
+  type: http
+  seq: 24
+
+http:
+  method: POST
+  url: "{{gatewayUrl}}/api/v1/messages"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |-
+      {
+        "conversationId": "{{conversation_id}}",
+        "clientMessageId": "demo-msg-dupe-device",
+        "contentType": "CIPHERTEXT",
+        "envelopes": [
+          {
+            "recipientDeviceId": "{{bobDevice}}",
+            "ciphertext": "c2VhdGVkLWNpcGhlcnRleHQ=",
+            "keyMetadata": { "scheme": "signal-v1", "kId": 1 }
+          },
+          {
+            "recipientDeviceId": "{{bobDevice}}",
+            "ciphertext": "c2VhdGVkLWNpcGhlcnRleHQtZHVwZQ==",
+            "keyMetadata": { "scheme": "signal-v1", "kId": 2 }
+          }
+        ]
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("duplicate recipient devices is 400", function() {
+            expect(res.status === 400, "expected 400, got " + res.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

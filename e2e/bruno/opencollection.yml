@@ -1,0 +1,19 @@
+opencollection: 1.0.0
+
+info:
+  name: PhoenixSeal local E2E
+  version: "1"
+
+docs:
+  content: |-
+    # PhoenixSeal local E2E suite (Bruno)
+
+    Run folders 00 through 08 in order in a single collection run so runtime variables
+    (`alice_token`, `conversation_id`, `msg1_seq`, `media_id`, ...) flow between folders.
+    The `local` environment is the default and holds all URLs, seeded IDs and dev credentials.
+  type: text/markdown
+bundled: false
+extensions:
+  bruno:
+    presets:
+      defaultEnvironment: local

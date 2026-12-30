@@ -1,0 +1,33 @@
+info:
+  name: 6.9 Heartbeat for an unknown device -> 404 with X-Error-Code DEVICE_NOT_FOUND
+  type: http
+  seq: 9
+
+http:
+  method: PUT
+  url: "{{gatewayUrl}}/api/v1/devices/{{unknownDeviceId}}/heartbeat"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: '{ "ttlSeconds": 60 }'
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("unknown device heartbeat is 404 DEVICE_NOT_FOUND", function() {
+            expect(res.status === 404, "expected 404, got " + res.status).to.equal(true);
+            expect(res.getHeader("X-Error-Code") === "DEVICE_NOT_FOUND",
+                "unexpected X-Error-Code " + res.getHeader("X-Error-Code")).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

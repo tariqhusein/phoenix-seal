@@ -1,0 +1,20 @@
+info:
+  name: 03-conversations
+  type: folder
+  seq: 4
+
+request: {}
+
+docs:
+  content: |-
+    ============================================================================
+    PhoenixSeal local E2E: 03 - Conversation service through the gateway
+    1:1 and group creation, listing, metadata/retention policies, participants,
+    record requests, and security/validation negatives.
+
+    Sets runtime variables used by 04-messages and 05-media:
+      conversation_id, group_conversation_id, temp_group_id, record_request_id
+
+    Prerequisites: 00-health-and-auth, 01-user.
+    ============================================================================
+  type: text/markdown

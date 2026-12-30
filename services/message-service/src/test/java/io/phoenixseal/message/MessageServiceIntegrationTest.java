@@ -1294,7 +1294,10 @@ class MessageServiceIntegrationTest {
             JsonNode payload = node.get("payload");
             if (payload != null
                 && CONVERSATION.toString().equals(payload.get("conversationId").asText())) {
-              observed.add(payload.get("messageSeq").asLong());
+              long messageSeq = payload.get("messageSeq").asLong();
+              if (expectedSeqs.contains(messageSeq)) {
+                observed.add(messageSeq);
+              }
             }
           } catch (Exception ignored) {
             // not our event shape

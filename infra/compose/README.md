@@ -139,5 +139,5 @@ the key-service `/api/v1/users/**` route):
 
 Internal/admin surfaces are deliberately NOT routed through the gateway:
 `/internal/**` (user/key/message/media services, requires `X-Internal-Requester`) and
-`/admin/retention/run` (retention-worker). See `e2e/http/README.md` for the runnable
+`/admin/retention/run` (retention-worker). See `e2e/bruno/README.md` for the runnable
 end-to-end suite.

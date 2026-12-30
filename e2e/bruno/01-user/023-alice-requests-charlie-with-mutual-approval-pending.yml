@@ -1,0 +1,32 @@
+info:
+  name: 1.23 Alice requests Charlie with mutual approval -> PENDING
+  type: http
+  seq: 23
+
+http:
+  method: POST
+  url: "{{gatewayUrl}}/api/v1/contacts"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: '{ "userId": "{{charlieId}}" }'
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("alice->charlie contact PENDING", function() {
+            expect(res.status === 201, "expected 201, got " + res.status).to.equal(true);
+            expect(res.body.status === "PENDING", "expected PENDING, got " + res.body.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

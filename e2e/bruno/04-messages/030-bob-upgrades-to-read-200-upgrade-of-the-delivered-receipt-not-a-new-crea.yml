@@ -1,0 +1,38 @@
+info:
+  name: 4.30 Bob upgrades to READ -> 200 (upgrade of the DELIVERED receipt, not a new create)
+  type: http
+  seq: 30
+
+http:
+  method: POST
+  url: "{{gatewayUrl}}/api/v1/receipts"
+  headers:
+    - name: Authorization
+      value: Bearer {{bob_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |-
+      {
+        "conversationId": "{{conversation_id}}",
+        "messageSeq": {{msg1_seq}},
+        "status": "READ",
+        "clientMessageId": "demo-msg-1-{{run_id}}"
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("read receipt upgrades to READ", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+            expect(res.body.status === "READ", "wrong status").to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

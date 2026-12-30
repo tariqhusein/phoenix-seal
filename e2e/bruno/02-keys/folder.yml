@@ -1,0 +1,16 @@
+info:
+  name: 02-keys
+  type: folder
+  seq: 3
+
+request: {}
+
+docs:
+  content: |-
+    ============================================================================
+    PhoenixSeal local E2E: 02 - Key service through the gateway
+    Publish and fetch public key bundles; validation and ownership checks.
+
+    Prerequisites: 00-health-and-auth (tokens), 01-user (devices registered).
+    ============================================================================
+  type: text/markdown

@@ -1,0 +1,37 @@
+info:
+  name: 5.9 Zero-size upload is rejected -> 400 validation-failed
+  type: http
+  seq: 9
+
+http:
+  method: POST
+  url: "{{gatewayUrl}}/api/v1/media/upload"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |-
+      {
+        "conversationId": "{{conversation_id}}",
+        "sizeBytes": 0
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("zero-size upload is 400", function() {
+            expect(res.status === 400, "expected 400, got " + res.status).to.equal(true);
+            expect(res.body.code === "validation-failed",
+                "unexpected code " + res.body.code).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

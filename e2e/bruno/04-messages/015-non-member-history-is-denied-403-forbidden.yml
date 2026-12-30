@@ -1,0 +1,27 @@
+info:
+  name: 4.15 Non-member history is denied -> 403 forbidden
+  type: http
+  seq: 15
+
+http:
+  method: GET
+  url: "{{gatewayUrl}}/api/v1/conversations/{{conversation_id}}/messages"
+  headers:
+    - name: Authorization
+      value: Bearer {{charlie_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("charlie cannot read 1:1 history", function() {
+            expect(res.status === 403, "expected 403, got " + res.status).to.equal(true);
+            expect(res.body.code === "forbidden", "unexpected code " + res.body.code).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

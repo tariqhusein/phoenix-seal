@@ -1,0 +1,39 @@
+info:
+  name: 4.33 Non-participant receipt is denied -> 403 not-participant
+  type: http
+  seq: 33
+
+http:
+  method: POST
+  url: "{{gatewayUrl}}/api/v1/receipts"
+  headers:
+    - name: Authorization
+      value: Bearer {{charlie_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |-
+      {
+        "conversationId": "{{conversation_id}}",
+        "messageSeq": {{msg1_seq}},
+        "status": "DELIVERED",
+        "clientMessageId": "demo-msg-1-{{run_id}}"
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("charlie cannot post receipts to the 1:1", function() {
+            expect(res.status === 403, "expected 403, got " + res.status).to.equal(true);
+            expect(res.body.code === "not-participant",
+                "unexpected code " + res.body.code).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

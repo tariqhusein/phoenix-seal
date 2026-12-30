@@ -1,0 +1,32 @@
+info:
+  name: 3.15 Bob (non-admin) cannot add a participant -> 403
+  type: http
+  seq: 17
+
+http:
+  method: POST
+  url: "{{gatewayUrl}}/api/v1/conversations/{{temp_group_id}}/participants"
+  headers:
+    - name: Authorization
+      value: Bearer {{bob_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: '{ "userId": "{{charlieId}}" }'
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("non-admin add participant is 403", function() {
+            expect(res.status === 403, "expected 403, got " + res.status).to.equal(true);
+            expect(res.body.code === "NOT_ADMIN", "unexpected code " + res.body.code).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

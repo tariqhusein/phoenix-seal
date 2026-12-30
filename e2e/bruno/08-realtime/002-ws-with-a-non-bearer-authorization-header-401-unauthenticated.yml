@@ -1,0 +1,28 @@
+info:
+  name: 8.2 /ws with a non-bearer Authorization header -> 401 UNAUTHENTICATED
+  type: http
+  seq: 2
+
+http:
+  method: GET
+  url: "{{gatewayUrl}}/ws"
+  headers:
+    - name: Authorization
+      value: Basic YWxpY2U6cGFzc3dvcmQ=
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("ws with non-bearer auth is 401 UNAUTHENTICATED", function() {
+            expect(res.status === 401, "expected 401, got " + res.status).to.equal(true);
+            expect(res.body.code === "UNAUTHENTICATED",
+                "unexpected code " + res.body.code).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

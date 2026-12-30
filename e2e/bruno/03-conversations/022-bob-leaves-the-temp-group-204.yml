@@ -1,0 +1,26 @@
+info:
+  name: 3.20 Bob leaves the temp group -> 204
+  type: http
+  seq: 22
+
+http:
+  method: DELETE
+  url: "{{gatewayUrl}}/api/v1/conversations/{{temp_group_id}}/participants/me"
+  headers:
+    - name: Authorization
+      value: Bearer {{bob_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("bob leaves temp group", function() {
+            expect(res.status === 204, "expected 204, got " + res.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

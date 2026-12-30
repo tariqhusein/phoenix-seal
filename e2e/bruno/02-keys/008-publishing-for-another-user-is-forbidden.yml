@@ -1,0 +1,43 @@
+info:
+  name: 2.8 Publishing for another user is forbidden
+  type: http
+  seq: 8
+
+http:
+  method: PUT
+  url: "{{gatewayUrl}}/api/v1/users/{{bobId}}/devices/{{bobDevice}}/keys"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |-
+      {
+        "registrationId": 1234,
+        "identityKey": "lSfuaoAUbm0v1SqOTYpDAyHtWafETHmCR//1lvgoyjQ=",
+        "signatureScheme": "xeddsa",
+        "signedPreKey": {
+          "keyId": 7,
+          "publicKey": "WHRpPgIjsSz4GnIcs7jKwVUuALbUfnL0X3dZLyW05BI=",
+          "signature": "PTgo2od/K8uXFTdCtYAMugeFBSUMyLdvIU5BnlX1nCi9k9ilPGhj/2cVIWqKJyAZaLX70aBDD3Ogr1tTGX9XAA=="
+        },
+        "oneTimePreKeys": []
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("publishing for another user is 403", function() {
+            expect(res.status === 403, "expected 403, got " + res.status).to.equal(true);
+            expect(res.body.code === "forbidden", "unexpected code " + res.body.code).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

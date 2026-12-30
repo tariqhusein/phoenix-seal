@@ -1,0 +1,43 @@
+info:
+  name: 4.34 Alice (sender) reads per-recipient status of message 1
+  type: http
+  seq: 34
+
+http:
+  method: GET
+  url: "{{gatewayUrl}}/api/v1/messages/{{conversation_id}}/{{msg1_seq}}/status"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("message status shows bob READ", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+            expect(res.body.messageSeq === Number(bru.getVar("msg1_seq")),
+                "wrong seq in status").to.equal(true);
+            var bobEntry = null;
+            for (var i = 0; i < res.body.recipients.length; i++) {
+                if (res.body.recipients[i].userId === bru.getEnvVar("bobId")) {
+                    bobEntry = res.body.recipients[i];
+                    break;
+                }
+            }
+            expect(bobEntry !== null, "bob missing from status recipients").to.equal(true);
+            expect(bobEntry.userStatus === "READ", "expected bob userStatus READ, got "
+                + bobEntry.userStatus).to.equal(true);
+            expect(bobEntry.deviceStatuses.length === 1, "expected one device receipt").to.equal(true);
+            expect(bobEntry.deviceStatuses[0].deviceId === bru.getEnvVar("bobDevice"),
+                "wrong device in status").to.equal(true);
+            expect(bobEntry.deviceStatuses[0].status === "READ",
+                "expected device status READ").to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

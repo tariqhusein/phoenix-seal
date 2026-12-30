@@ -1,0 +1,37 @@
+info:
+  name: 7.5 Admin trigger for one conversation -> 202 ACCEPTED
+  type: http
+  seq: 5
+  description: |-
+    (retention-worker admin endpoint, direct port 8087; async - the worker
+    calls back into message-service's /internal/retention/run)
+
+http:
+  method: POST
+  url: "{{retentionWorkerUrl}}/admin/retention/run"
+  headers:
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: '{ "conversationId": "{{group_conversation_id}}" }'
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        bru.setVar("retention_run_id", res.body.runId);
+        test("admin retention run accepted", function() {
+            expect(res.status === 202, "expected 202, got " + res.status).to.equal(true);
+            expect(!!res.body.runId, "missing runId").to.equal(true);
+            expect(res.body.conversationId === bru.getVar("group_conversation_id"),
+                "wrong conversationId in run").to.equal(true);
+            expect(res.body.status === "ACCEPTED", "expected ACCEPTED status").to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

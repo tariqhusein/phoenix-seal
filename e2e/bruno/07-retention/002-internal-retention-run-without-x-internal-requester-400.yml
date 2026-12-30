@@ -1,0 +1,30 @@
+info:
+  name: 7.2 Internal retention run without X-Internal-Requester -> 400
+  type: http
+  seq: 2
+  description: (message-service internal endpoint, direct port 8084)
+
+http:
+  method: POST
+  url: "{{messageServiceUrl}}/internal/retention/run"
+  headers:
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: '{ "conversationId": "{{group_conversation_id}}" }'
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("internal run without requester header is 400", function() {
+            expect(res.status === 400, "expected 400, got " + res.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

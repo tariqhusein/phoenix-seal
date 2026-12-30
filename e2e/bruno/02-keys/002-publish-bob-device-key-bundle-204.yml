@@ -1,0 +1,42 @@
+info:
+  name: 2.2 Publish Bob device key bundle -> 204
+  type: http
+  seq: 2
+
+http:
+  method: PUT
+  url: "{{gatewayUrl}}/api/v1/users/{{bobId}}/devices/{{bobDevice}}/keys"
+  headers:
+    - name: Authorization
+      value: Bearer {{bob_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |-
+      {
+        "registrationId": 2345,
+        "identityKey": "lSfuaoAUbm0v1SqOTYpDAyHtWafETHmCR//1lvgoyjQ=",
+        "signatureScheme": "xeddsa",
+        "signedPreKey": {
+          "keyId": 8,
+          "publicKey": "WHRpPgIjsSz4GnIcs7jKwVUuALbUfnL0X3dZLyW05BI=",
+          "signature": "PTgo2od/K8uXFTdCtYAMugeFBSUMyLdvIU5BnlX1nCi9k9ilPGhj/2cVIWqKJyAZaLX70aBDD3Ogr1tTGX9XAA=="
+        },
+        "oneTimePreKeys": []
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("bob keys published", function() {
+            expect(res.status === 204, "expected 204, got " + res.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

@@ -1,0 +1,31 @@
+info:
+  name: "7.7 Record-exempt conversation: record requests are honored by retention"
+  type: http
+  seq: 7
+  description: |-
+    (after 03 the 1:1 conversation's last record request was DECLINED, but the
+    conversation-level recordStatus stays REQUESTED - decline does not reset it)
+
+http:
+  method: GET
+  url: "{{gatewayUrl}}/api/v1/conversations/{{conversation_id}}"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("1:1 record status visible for retention decisions", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+            expect(res.body.recordStatus === "REQUESTED",
+                "unexpected recordStatus " + res.body.recordStatus).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

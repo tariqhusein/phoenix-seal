@@ -1,0 +1,36 @@
+info:
+  name: 3.10 Alice switches group retention to TIME_BASED
+  type: http
+  seq: 12
+
+http:
+  method: PATCH
+  url: "{{gatewayUrl}}/api/v1/conversations/{{group_conversation_id}}"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |-
+      {
+        "retentionPolicy": { "type": "TIME_BASED", "ttlDays": 7 }
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("TIME_BASED retention policy set", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+            expect(res.body.retentionPolicy.type === "TIME_BASED", "wrong retention type").to.equal(true);
+            expect(res.body.retentionPolicy.ttlDays === 7, "wrong ttlDays").to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

@@ -1,0 +1,26 @@
+info:
+  name: 1.13 Cleanup contact bob->alice
+  type: http
+  seq: 13
+
+http:
+  method: DELETE
+  url: "{{gatewayUrl}}/api/v1/contacts/{{aliceId}}"
+  headers:
+    - name: Authorization
+      value: Bearer {{bob_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("cleanup contact bob->alice", function() {
+            expect(res.status === 204, "expected 204, got " + res.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

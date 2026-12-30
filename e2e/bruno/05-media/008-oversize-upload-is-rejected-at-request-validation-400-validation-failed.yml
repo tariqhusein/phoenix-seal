@@ -1,0 +1,45 @@
+info:
+  name: 5.8 Oversize upload is rejected at request validation -> 400 validation-failed
+  type: http
+  seq: 8
+
+http:
+  method: POST
+  url: "{{gatewayUrl}}/api/v1/media/upload"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |-
+      {
+        "conversationId": "{{conversation_id}}",
+        "sizeBytes": 10485761
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("oversize upload is 400 validation-failed", function() {
+            expect(res.status === 400, "expected 400, got " + res.status).to.equal(true);
+            expect(res.body.code === "validation-failed",
+                "unexpected code " + res.body.code).to.equal(true);
+            var hasSizeError = false;
+            for (var i = 0; i < res.body.errors.length; i++) {
+                if (res.body.errors[i].pointer === "/sizeBytes"
+                    && res.body.errors[i].code === "too-large") {
+                    hasSizeError = true;
+                }
+            }
+            expect(hasSizeError, "expected too-large error on /sizeBytes").to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

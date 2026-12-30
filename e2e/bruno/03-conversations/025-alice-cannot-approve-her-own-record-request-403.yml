@@ -1,0 +1,27 @@
+info:
+  name: 3.23 Alice cannot approve her own record request -> 403
+  type: http
+  seq: 25
+
+http:
+  method: POST
+  url: "{{gatewayUrl}}/api/v1/conversations/{{conversation_id}}/record-request/{{record_request_id}}/approve"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("self approval forbidden", function() {
+            expect(res.status === 403, "expected 403, got " + res.status).to.equal(true);
+            expect(res.body.code === "CANNOT_APPROVE_OWN_REQUEST", "unexpected code " + res.body.code).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

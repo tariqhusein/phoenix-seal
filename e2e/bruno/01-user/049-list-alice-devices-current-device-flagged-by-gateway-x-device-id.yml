@@ -1,0 +1,32 @@
+info:
+  name: 1.49 List Alice devices (current device flagged by gateway X-Device-Id)
+  type: http
+  seq: 49
+
+http:
+  method: GET
+  url: "{{gatewayUrl}}/api/v1/devices"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("alice device listed as current", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+            var device = res.body.filter(function(d) {
+                return d.deviceId === "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+            })[0];
+            expect(!!device, "alice device missing").to.equal(true);
+            expect(device.isCurrent === true || device.current === true,
+                "current flag not set on " + JSON.stringify(device)).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

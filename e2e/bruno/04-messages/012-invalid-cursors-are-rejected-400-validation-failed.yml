@@ -1,0 +1,28 @@
+info:
+  name: 4.12 Invalid cursors are rejected -> 400 validation-failed
+  type: http
+  seq: 12
+
+http:
+  method: GET
+  url: "{{gatewayUrl}}/api/v1/conversations/{{conversation_id}}/messages?beforeSeq=0"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("beforeSeq=0 is 400", function() {
+            expect(res.status === 400, "expected 400, got " + res.status).to.equal(true);
+            expect(res.body.code === "validation-failed",
+                "unexpected code " + res.body.code).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

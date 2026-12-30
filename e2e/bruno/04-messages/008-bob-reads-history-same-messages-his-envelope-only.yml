@@ -1,0 +1,33 @@
+info:
+  name: 4.8 Bob reads history -> same messages, his envelope only
+  type: http
+  seq: 8
+
+http:
+  method: GET
+  url: "{{gatewayUrl}}/api/v1/conversations/{{conversation_id}}/messages"
+  headers:
+    - name: Authorization
+      value: Bearer {{bob_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("bob history page shows bob envelope only", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+            expect(res.body.messages.length === 3, "expected 3 messages").to.equal(true);
+            for (var i = 0; i < res.body.messages.length; i++) {
+                var m = res.body.messages[i];
+                expect(m.envelope !== null, "bob envelope missing on seq " + m.seq).to.equal(true);
+                expect(m.envelope.recipientDeviceId === bru.getEnvVar("bobDevice"),
+                    "wrong envelope device on seq " + m.seq).to.equal(true);
+            }
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

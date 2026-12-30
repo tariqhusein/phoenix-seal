@@ -1,0 +1,31 @@
+info:
+  name: 6.1 Alice sends a heartbeat for her registered device -> 204
+  type: http
+  seq: 1
+
+http:
+  method: PUT
+  url: "{{gatewayUrl}}/api/v1/devices/{{aliceDevice}}/heartbeat"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: '{ "ttlSeconds": 120 }'
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("heartbeat accepted", function() {
+            expect(res.status === 204, "expected 204, got " + res.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

@@ -1,0 +1,26 @@
+info:
+  name: 3.18 Alice removes Charlie from the temp group -> 204
+  type: http
+  seq: 20
+
+http:
+  method: DELETE
+  url: "{{gatewayUrl}}/api/v1/conversations/{{temp_group_id}}/participants/{{charlieId}}"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("admin removes charlie", function() {
+            expect(res.status === 204, "expected 204, got " + res.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

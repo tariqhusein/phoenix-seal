@@ -1,0 +1,24 @@
+info:
+  name: "0.7 Direct service health checks: media-service"
+  type: http
+  seq: 7
+
+http:
+  method: GET
+  url: "{{mediaServiceUrl}}/actuator/health"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("media-service is UP", function() {
+            expect(res.status === 200, "expected 200").to.equal(true);
+            expect(res.body.status === "UP", "media-service status is " + res.body.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

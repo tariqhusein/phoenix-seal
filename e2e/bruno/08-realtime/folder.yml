@@ -1,0 +1,55 @@
+info:
+  name: 08-realtime
+  type: folder
+  seq: 9
+
+request: {}
+
+docs:
+  content: |-
+    ============================================================================
+    PhoenixSeal local E2E: 08 - Realtime WebSocket (gateway /ws)
+
+    The WebSocket protocol itself cannot be driven from an HTTP request; here we
+    verify the handshake SECURITY CONTRACT at the HTTP level. The live flow is
+    documented below - see docs/realtime-websocket-contract.md for the full
+    event/close-code contract.
+
+    Prerequisites: 00-health-and-auth (alice_token).
+    ============================================================================
+
+    ============================================================================
+    LIVE WEBSOCKET CHECK (run manually, not from this collection)
+    ============================================================================
+
+    1. Get tokens from 00-health-and-auth (alice_token, bob_token).
+
+    2. Open a socket as bob (PowerShell or a tool like wscat/websocat):
+
+         wscat -c "ws://localhost:8080/ws" \
+               -H "Authorization: Bearer <bob_token>"
+
+       A successful handshake returns 101 Switching Protocols. The server sends
+       a "ping" text frame every 30 seconds; the client must answer "pong"
+       (2 consecutive missed pongs close the socket with code 4408).
+
+    3. While bob's socket is open, re-run request 4.6 of 04-messages
+       (alice sends a message to the shared 1:1 conversation). Bob's socket
+       receives a message.created event:
+         {"eventId":"...","type":"message.created","version":1,
+          "conversationId":"...","occurredAt":"...",
+          "payload":{ ...MessageCreatedV1... }}
+
+    4. Bob's DELIVERED/READ receipts (4.28-4.30) drive message.status events
+       to conversation participants.
+
+    5. Handshakes without a token or with an expired token are rejected BEFORE
+       the upgrade with the RFC 7807 codes verified above (8.1-8.3), and the
+       gateway enforces a per-user/device connection rate limit (429
+       rate-limited with Retry-After). A second connection for the same
+       userId+deviceId replaces the first (close code 4409), and an expired
+       token closes an established socket with 4401.
+
+    Full contract: docs/realtime-websocket-contract.md
+    ============================================================================
+  type: text/markdown

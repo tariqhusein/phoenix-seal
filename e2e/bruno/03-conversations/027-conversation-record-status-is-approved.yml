@@ -1,0 +1,28 @@
+info:
+  name: 3.25 Conversation record status is APPROVED
+  type: http
+  seq: 27
+
+http:
+  method: GET
+  url: "{{gatewayUrl}}/api/v1/conversations/{{conversation_id}}"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("conversation recordStatus APPROVED", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+            expect(res.body.recordStatus === "APPROVED",
+                "expected APPROVED, got " + res.body.recordStatus).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

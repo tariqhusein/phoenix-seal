@@ -1,0 +1,26 @@
+info:
+  name: 04-messages
+  type: folder
+  seq: 5
+
+request: {}
+
+docs:
+  content: |-
+    ============================================================================
+    PhoenixSeal local E2E: 04 - Message service through the gateway
+    Send (idempotency, validation, membership), keyset history, long-poll,
+    receipts, per-recipient status, and security negatives.
+
+    Sets runtime variables used by 05-media and 07-retention:
+      msg1_seq, msg2_seq, msg3_seq, group_msg_seq
+
+    Prerequisites: 00-health-and-auth, 01-user, 03-conversations
+    (conversation_id, group_conversation_id are set by 03).
+    All user-facing requests go through the gateway at {{gatewayUrl}}.
+
+    NOTE: the send payload includes one envelope per recipient device INCLUDING
+    the sender's own device, so both alice and bob see their own envelope in
+    history (history returns only the caller device's envelope).
+    ============================================================================
+  type: text/markdown

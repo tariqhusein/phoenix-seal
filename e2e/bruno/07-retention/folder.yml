@@ -1,0 +1,27 @@
+info:
+  name: 07-retention
+  type: folder
+  seq: 8
+
+request: {}
+
+docs:
+  content: |-
+    ============================================================================
+    PhoenixSeal local E2E: 07 - Retention through internal and admin endpoints
+    Retention policy application, message-service internal run (service-to-
+    service), and retention-worker admin trigger (async).
+
+    NOTE: /internal/retention/run (message-service, port 8084) and
+    /admin/retention/run (retention-worker, port 8087) are internal/admin
+    surfaces - they are NOT routed through the gateway by design. These calls
+    are service-level verification.
+
+    scripts/verify-retention-deletion.py exercises an actual deletion end to
+    end (it needs >maxMessages messages to delete, which is impractical in a
+    static HTTP request); here we prove the plumbing, authorization, and reporting.
+
+    Prerequisites: 00..06 (conversation_id, group_conversation_id from 03,
+    group_msg_seq from 04).
+    ============================================================================
+  type: text/markdown

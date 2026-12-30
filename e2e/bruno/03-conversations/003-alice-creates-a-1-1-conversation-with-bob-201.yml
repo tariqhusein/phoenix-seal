@@ -1,0 +1,39 @@
+info:
+  name: 3.1 Alice creates a 1:1 conversation with Bob -> 201
+  type: http
+  seq: 3
+
+http:
+  method: POST
+  url: "{{gatewayUrl}}/api/v1/conversations"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: |-
+      {
+        "type": "ONE_TO_ONE",
+        "participants": ["{{bobId}}"]
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        bru.setVar("conversation_id", res.body.conversationId);
+        test("1:1 conversation created", function() {
+            expect(res.status === 201, "expected 201, got " + res.status).to.equal(true);
+            expect(res.body.type === "ONE_TO_ONE", "unexpected type " + res.body.type).to.equal(true);
+            expect(res.body.participants.length === 2, "expected 2 participants").to.equal(true);
+            expect(!!res.body.conversationId, "missing conversationId").to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

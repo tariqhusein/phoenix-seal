@@ -1,0 +1,36 @@
+info:
+  name: 7.3 Internal retention run scoped to the group -> 200, nothing to delete
+  type: http
+  seq: 3
+
+http:
+  method: POST
+  url: "{{messageServiceUrl}}/internal/retention/run"
+  headers:
+    - name: X-Internal-Requester
+      value: retention-worker
+    - name: Content-Type
+      value: application/json
+  body:
+    type: json
+    data: '{ "conversationId": "{{group_conversation_id}}" }'
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("internal retention run succeeds", function() {
+            expect(res.status === 200, "expected 200, got " + res.status).to.equal(true);
+            expect(res.body.conversationId === bru.getVar("group_conversation_id"),
+                "wrong conversationId in result").to.equal(true);
+            expect(res.body.deletedCount === 0,
+                "nothing should be deleted (1 message < 100 cap), got " + res.body.deletedCount).to.equal(true);
+            expect(res.body.failedCount === 0, "expected zero failures").to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

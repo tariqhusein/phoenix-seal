@@ -1,0 +1,26 @@
+info:
+  name: 1.14 Cleanup contact alice->charlie
+  type: http
+  seq: 14
+
+http:
+  method: DELETE
+  url: "{{gatewayUrl}}/api/v1/contacts/{{charlieId}}"
+  headers:
+    - name: Authorization
+      value: Bearer {{alice_token}}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("cleanup contact alice->charlie", function() {
+            expect(res.status === 204, "expected 204, got " + res.status).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
