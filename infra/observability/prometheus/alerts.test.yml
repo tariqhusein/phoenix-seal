@@ -1,0 +1,59 @@
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_bucket{job="message-service",uri="/api/v1/messages",method="POST",le="0.3"}'
+        values: '0+10x15'
+      - series: 'http_server_requests_seconds_bucket{job="message-service",uri="/api/v1/messages",method="POST",le="1"}'
+        values: '0+30x15'
+      - series: 'http_server_requests_seconds_bucket{job="message-service",uri="/api/v1/messages",method="POST",le="+Inf"}'
+        values: '0+30x15'
+      - series: 'message_outbox_publish_lag_seconds_bucket{job="message-service",le="1"}'
+        values: '0+10x15'
+      - series: 'message_outbox_publish_lag_seconds_bucket{job="message-service",le="5"}'
+        values: '0+30x15'
+      - series: 'message_outbox_publish_lag_seconds_bucket{job="message-service",le="+Inf"}'
+        values: '0+30x15'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: B1SendLatencyBudgetBreach
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              budget: B-1
+            exp_annotations:
+              summary: "Send p95 latency exceeds the 300 ms budget (B-1)"
+              description: "POST /api/v1/messages p95 latency has exceeded 300 ms for 5 minutes."
+      - eval_time: 10m
+        alertname: B5OutboxPublishLagBudgetBreach
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              budget: B-5
+            exp_annotations:
+              summary: "Outbox publish lag p95 exceeds the 2 s budget (B-5)"
+              description: "message.outbox.publish.lag p95 has exceeded 2 seconds for 5 minutes."
+
+  - interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_bucket{job="message-service",uri="/api/v1/messages",method="POST",le="0.1"}'
+        values: '0+100x15'
+      - series: 'http_server_requests_seconds_bucket{job="message-service",uri="/api/v1/messages",method="POST",le="0.3"}'
+        values: '0+100x15'
+      - series: 'http_server_requests_seconds_bucket{job="message-service",uri="/api/v1/messages",method="POST",le="+Inf"}'
+        values: '0+100x15'
+      - series: 'message_outbox_publish_lag_seconds_bucket{job="message-service",le="0.5"}'
+        values: '0+100x15'
+      - series: 'message_outbox_publish_lag_seconds_bucket{job="message-service",le="+Inf"}'
+        values: '0+100x15'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: B1SendLatencyBudgetBreach
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: B5OutboxPublishLagBudgetBreach
+        exp_alerts: []

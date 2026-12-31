@@ -19,6 +19,7 @@ import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 class GlobalExceptionHandlerTest {
 
@@ -94,6 +95,18 @@ class GlobalExceptionHandlerTest {
 
     assertProblem(response, HttpStatus.INTERNAL_SERVER_ERROR, "internal-error");
     assertThat(response.getBody().getDetail()).isEqualTo("Internal error");
+  }
+
+  @Test
+  void unexposedResourceProducesNotFoundProblem() {
+    NoResourceFoundException exception =
+        new NoResourceFoundException(
+            org.springframework.http.HttpMethod.GET, "/actuator/env", "actuator/env");
+
+    ResponseEntity<Problem> response = handler.handleNoResourceFoundException(exception, request);
+
+    assertProblem(response, HttpStatus.NOT_FOUND, "not-found");
+    assertThat(response.getBody().getDetail()).isEqualTo("Unknown route");
   }
 
   private void assertProblem(

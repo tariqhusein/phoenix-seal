@@ -1,0 +1,22 @@
+groups:
+  - name: phoenixseal-budgets
+    rules:
+      - alert: B1SendLatencyBudgetBreach
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job="message-service",uri="/api/v1/messages",method="POST"}[5m]))) > 0.3
+        for: 5m
+        labels:
+          severity: warning
+          budget: B-1
+        annotations:
+          summary: "Send p95 latency exceeds the 300 ms budget (B-1)"
+          description: "POST /api/v1/messages p95 latency has exceeded 300 ms for 5 minutes."
+
+      - alert: B5OutboxPublishLagBudgetBreach
+        expr: histogram_quantile(0.95, sum by (le) (rate(message_outbox_publish_lag_seconds_bucket{job="message-service"}[5m]))) > 2
+        for: 5m
+        labels:
+          severity: warning
+          budget: B-5
+        annotations:
+          summary: "Outbox publish lag p95 exceeds the 2 s budget (B-5)"
+          description: "message.outbox.publish.lag p95 has exceeded 2 seconds for 5 minutes."

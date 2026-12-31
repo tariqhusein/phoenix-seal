@@ -76,6 +76,10 @@ management:
           include: livenessState
         readiness:
           include: readinessState
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
 
 phoenixseal:
   keycloak:

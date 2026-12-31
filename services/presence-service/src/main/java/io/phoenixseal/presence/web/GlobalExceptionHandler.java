@@ -17,6 +17,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * Global exception handler for presence-service. Maps every failure into RFC 7807
@@ -101,6 +102,20 @@ public class GlobalExceptionHandler {
         "service-unavailable",
         "The database is unavailable",
         List.of());
+  }
+
+  /**
+   * Handles a missing static or unexposed endpoint resource as 404.
+   *
+   * @param ex the missing resource exception
+   * @param request the current request
+   * @return a problem response with 404 status
+   */
+  @ExceptionHandler(NoResourceFoundException.class)
+  public ResponseEntity<Problem> handleNoResourceFoundException(
+      NoResourceFoundException ex, HttpServletRequest request) {
+    return buildProblemResponse(
+        request, HttpStatus.NOT_FOUND, "not-found", "Unknown route", List.of());
   }
 
   /**

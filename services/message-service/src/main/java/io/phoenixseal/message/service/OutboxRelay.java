@@ -1,12 +1,16 @@
 package io.phoenixseal.message.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import io.phoenixseal.contracts.event.EventEnvelope;
 import io.phoenixseal.message.domain.Outbox;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.header.internals.RecordHeader;
@@ -35,6 +39,7 @@ public class OutboxRelay {
   private final JdbcTemplate jdbc;
   private final KafkaTemplate<String, String> kafkaTemplate;
   private final ObjectMapper objectMapper;
+  private final Timer publishLag;
 
   /**
    * Creates a new outbox relay.
@@ -42,14 +47,20 @@ public class OutboxRelay {
    * @param jdbc the JDBC template for database access
    * @param kafkaTemplate the Kafka template for publishing events
    * @param objectMapper the JSON object mapper
+   * @param meterRegistry the meter registry for publish-lag metrics
    */
   public OutboxRelay(
       JdbcTemplate jdbc,
       KafkaTemplate<String, String> kafkaTemplate,
-      ObjectMapper objectMapper) {
+      ObjectMapper objectMapper,
+      MeterRegistry meterRegistry) {
     this.jdbc = jdbc;
     this.kafkaTemplate = kafkaTemplate;
     this.objectMapper = objectMapper;
+    this.publishLag =
+        Timer.builder("message.outbox.publish.lag")
+            .description("Time from outbox row creation to broker acknowledgement")
+            .register(meterRegistry);
   }
 
   /**
@@ -134,6 +145,11 @@ public class OutboxRelay {
             row.getEventType() + ".v" + row.getVersion(), null, key, value, headers);
 
     SendResult<String, String> result = kafkaTemplate.send(record).join();
+
+    if (row.getCreatedAt() != null) {
+      long lagNanos = Duration.between(row.getCreatedAt(), Instant.now()).toNanos();
+      publishLag.record(Math.max(0L, lagNanos), TimeUnit.NANOSECONDS);
+    }
 
     log.debug(
         "Published outbox row id={} eventId={} to partition={} offset={}",

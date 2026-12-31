@@ -34,6 +34,11 @@ management:
           include: livenessState
         readiness:
           include: readinessState, db
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+        message.outbox.publish.lag: true
 phoenixseal:
   dev:
     jwt:

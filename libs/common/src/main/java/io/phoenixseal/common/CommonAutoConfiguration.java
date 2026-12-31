@@ -2,6 +2,8 @@ package io.phoenixseal.common;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.phoenixseal.common.web.CorrelationIdOncePerRequestFilter;
+import io.phoenixseal.common.web.ReactiveRequestLoggingFilter;
+import io.phoenixseal.common.web.RequestLoggingFilter;
 import io.phoenixseal.common.web.UserContextHandlerInterceptor;
 import io.phoenixseal.common.web.UserContextWebFilter;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -19,8 +21,10 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  * Autoconfiguration for common PhoenixSeal infrastructure.
  * <ul>
  *   <li>Registers {@link UserContextWebFilter} for WebFlux applications</li>
+ *   <li>Registers {@link ReactiveRequestLoggingFilter} for WebFlux applications</li>
  *   <li>Registers {@link UserContextHandlerInterceptor} for Spring MVC applications</li>
  *   <li>Registers {@link CorrelationIdOncePerRequestFilter} for servlet applications</li>
+ *   <li>Registers {@link RequestLoggingFilter} for servlet applications</li>
  *   <li>Provides a Jackson 2 {@link ObjectMapper} bean (Spring Boot 4 only autoconfigures
  *       Jackson 3, but the services serialize with Jackson 2)</li>
  * </ul>
@@ -58,6 +62,11 @@ public class CommonAutoConfiguration {
     public UserContextWebFilter userContextWebFilter() {
       return new UserContextWebFilter();
     }
+
+    @Bean
+    public ReactiveRequestLoggingFilter reactiveRequestLoggingFilter() {
+      return new ReactiveRequestLoggingFilter();
+    }
   }
 
   @Configuration
@@ -89,6 +98,15 @@ public class CommonAutoConfiguration {
           new FilterRegistrationBean<>();
       registration.setFilter(new CorrelationIdOncePerRequestFilter());
       registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 10);
+      registration.addUrlPatterns("/*");
+      return registration;
+    }
+
+    @Bean
+    public FilterRegistrationBean<RequestLoggingFilter> requestLoggingFilter() {
+      FilterRegistrationBean<RequestLoggingFilter> registration = new FilterRegistrationBean<>();
+      registration.setFilter(new RequestLoggingFilter());
+      registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 20);
       registration.addUrlPatterns("/*");
       return registration;
     }

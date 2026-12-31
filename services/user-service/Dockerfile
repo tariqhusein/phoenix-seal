@@ -30,7 +30,11 @@ RUN mvn -B -ntp -DskipTests -pl services/user-service -am package
 FROM eclipse-temurin:21-jre-alpine
 # glibc shim so snappy-java's bundled glibc .so can load on musl (Kafka snappy records)
 RUN apk add --no-cache gcompat
+RUN mkdir -p /otel \
+    && wget -q -O /otel/opentelemetry-javaagent.jar \
+       "https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v2.34.0/opentelemetry-javaagent.jar" \
+    && echo "da44154cea128257779c8a782b9651fd7c0c6aa177cd3810f9a867ac8509555d  /otel/opentelemetry-javaagent.jar" | sha256sum -c -
 WORKDIR /app
 COPY --from=builder /app/services/user-service/target/*.jar app.jar
 EXPOSE 8082
-ENTRYPOINT ["java", "-jar", "app.jar"]
+ENTRYPOINT ["java", "-javaagent:/otel/opentelemetry-javaagent.jar", "-jar", "app.jar"]

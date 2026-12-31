@@ -11,6 +11,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.phoenixseal.message.domain.Outbox;
 import java.lang.reflect.Method;
 import java.sql.ResultSet;
@@ -22,6 +24,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeUnit;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.header.Header;
@@ -43,11 +46,13 @@ class OutboxRelayTest {
   @Mock private KafkaTemplate<String, String> kafkaTemplate;
   @Mock private ObjectMapper objectMapper;
 
+  private SimpleMeterRegistry meterRegistry;
   private OutboxRelay outboxRelay;
 
   @BeforeEach
   void setUp() throws Exception {
-    outboxRelay = new OutboxRelay(jdbc, kafkaTemplate, objectMapper);
+    meterRegistry = new SimpleMeterRegistry();
+    outboxRelay = new OutboxRelay(jdbc, kafkaTemplate, objectMapper, meterRegistry);
     // Inject the mock objectMapper into the private field for reflection tests
     java.lang.reflect.Field field = OutboxRelay.class.getDeclaredField("objectMapper");
     field.setAccessible(true);
@@ -80,6 +85,41 @@ class OutboxRelayTest {
     verify(jdbc).query(anyString(), isA(RowMapper.class), eq(100));
     verify(kafkaTemplate).send(any(ProducerRecord.class));
     verify(jdbc).update(eq("UPDATE outbox SET published_at = now() WHERE id = ?"), eq(1L));
+  }
+
+  @Test
+  void publishUnpublished_recordsPublishLagFromCreationToBrokerAckWithoutTags() {
+    UUID eventId = UUID.randomUUID();
+    Outbox row = createOutboxRow(1L, eventId, "test-key", "{\"msg\":\"test\"}", "{}", 0);
+    row.setCreatedAt(Instant.now().minusSeconds(5));
+    when(jdbc.query(anyString(), isA(RowMapper.class), eq(100))).thenReturn(List.of(row));
+    SendResult<String, String> sendResult = mockSendResult(0, 42L);
+    when(kafkaTemplate.send(any(ProducerRecord.class)))
+        .thenReturn(CompletableFuture.completedFuture(sendResult));
+
+    outboxRelay.publishUnpublished();
+
+    Timer timer = meterRegistry.find("message.outbox.publish.lag").timer();
+    assertThat(timer).isNotNull();
+    assertThat(timer.count()).isEqualTo(1);
+    assertThat(timer.totalTime(TimeUnit.SECONDS)).isGreaterThanOrEqualTo(5.0);
+    assertThat(timer.getId().getTags()).isEmpty();
+  }
+
+  @Test
+  void publishUnpublished_doesNotRecordPublishLagOnBrokerFailure() {
+    Outbox row = createOutboxRow(1L, UUID.randomUUID(), "key", "{}", "{}", 0);
+    when(jdbc.query(anyString(), isA(RowMapper.class), eq(100))).thenReturn(List.of(row));
+    when(kafkaTemplate.send(any(ProducerRecord.class)))
+        .thenReturn(
+            CompletableFuture.failedFuture(
+                new CompletionException(new RuntimeException("Kafka down"))));
+
+    outboxRelay.publishUnpublished();
+
+    Timer timer = meterRegistry.find("message.outbox.publish.lag").timer();
+    assertThat(timer).isNotNull();
+    assertThat(timer.count()).isZero();
   }
 
   @Test
