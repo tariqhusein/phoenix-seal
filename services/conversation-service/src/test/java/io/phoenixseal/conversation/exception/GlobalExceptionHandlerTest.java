@@ -153,4 +153,21 @@ class GlobalExceptionHandlerTest {
     assertEquals("An unexpected error occurred", problem.getDetail());
     assertEquals("INTERNAL_ERROR", problem.getCode());
   }
+
+  @Test
+  void handleNoResourceFound_returns404Problem() {
+    // Given: a request for a static resource or unexposed endpoint (e.g. /actuator/env)
+    org.springframework.web.servlet.resource.NoResourceFoundException ex =
+        new org.springframework.web.servlet.resource.NoResourceFoundException(
+            org.springframework.http.HttpMethod.GET, "/actuator/env", "actuator/env");
+
+    // When
+    ResponseEntity<Problem> response = exceptionHandler.handleNoResourceFound(ex);
+
+    // Then
+    assertEquals(HttpStatus.NOT_FOUND, response.getStatusCode());
+    Problem problem = response.getBody();
+    assertEquals("Unknown route", problem.getDetail());
+    assertEquals("not-found", problem.getCode());
+  }
 }

@@ -23,6 +23,41 @@ Local dependencies for PhoenixSeal development.
 | **Conversation Service** | `http://localhost:8085` | Conversations, participants, record requests |
 | **Retention Worker** | `http://localhost:8087` | Admin retention triggers |
 | **Media Service** | `http://localhost:8090` | Presigned media URLs, metadata, blob deletion |
+| Jaeger UI | `http://localhost:16686` | Distributed traces (OTLP HTTP on `localhost:4318`) |
+| Loki | `http://localhost:3100` | Log aggregation backend for the `docker` profile |
+| Prometheus | `http://localhost:9090` | Metrics scraping, B-1/B-5 alert rules (`/rules`) |
+| Grafana | `http://localhost:3000` | Overview dashboard (`admin/admin` dev default) |
+
+## Observability
+
+All eight compose services run with the OpenTelemetry Java agent (`OTEL_SERVICE_NAME`
+set per service, OTLP HTTP traces exported to `http://jaeger:4318`), emit JSON logs to
+stdout, and ship logs to Loki through the `docker` Spring profile (`SPRING_PROFILES_ACTIVE=docker`).
+Only `health,info,metrics,prometheus` are exposed under `/actuator`; `/actuator/health`
+shows no component details, liveness is `livenessState`, and readiness includes `db` for
+DB-backed services.
+
+- Prometheus scrapes every service's `/actuator/prometheus` endpoint and loads
+  `infra/observability/prometheus/alerts.yml` (B-1 send p95 > 300 ms, B-5 outbox publish
+  lag p95 > 2 s).
+- Grafana provisions the Prometheus and Loki datasources and the
+  `PhoenixSeal Overview` dashboard with send p95, publish p95, error rate, and
+  saturation panels.
+- Each log line carries `timestamp`, `level`, `logger`, `message`, `traceId`, `spanId`,
+  and `correlationId`; request logs use the templated route path and never include
+  query strings, headers, or bodies.
+
+Verify the full observability stack (starts compose when `--start-stack` is passed):
+
+```powershell
+python scripts/verify-observability.py --start-stack
+```
+
+Validate the B-1/B-5 alert rules offline with synthetic series:
+
+```powershell
+podman run --rm --entrypoint promtool -v "${PWD}/infra/observability/prometheus:/etc/prometheus:ro" prom/prometheus:v3.17.0 test rules /etc/prometheus/alerts.test.yml
+```
 
 ## Keycloak Configuration
 

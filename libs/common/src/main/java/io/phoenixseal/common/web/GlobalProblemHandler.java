@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * Maps every failure into RFC 7807 application/problem+json (ADR-0002 &#167;6). {@code detail}
@@ -122,6 +123,12 @@ public class GlobalProblemHandler {
   /** Maps an unmatched route to 404. */
   @ExceptionHandler(NoHandlerFoundException.class)
   public ResponseEntity<Problem> handle(NoHandlerFoundException ex, HttpServletRequest request) {
+    return status(404, "not-found", "Unknown route", request.getRequestURI(), List.of());
+  }
+
+  /** Maps a missing static or unexposed endpoint resource to 404. */
+  @ExceptionHandler(NoResourceFoundException.class)
+  public ResponseEntity<Problem> handle(NoResourceFoundException ex, HttpServletRequest request) {
     return status(404, "not-found", "Unknown route", request.getRequestURI(), List.of());
   }
 

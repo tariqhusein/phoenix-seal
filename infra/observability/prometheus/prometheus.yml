@@ -1,0 +1,47 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: gateway
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["gateway:8080"]
+
+  - job_name: key-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["key-service:8081"]
+
+  - job_name: user-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["user-service:8082"]
+
+  - job_name: presence-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["presence-service:8083"]
+
+  - job_name: message-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["message-service:8084"]
+
+  - job_name: conversation-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["conversation-service:8085"]
+
+  - job_name: retention-worker
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["retention-worker:8087"]
+
+  - job_name: media-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["media-service:8090"]

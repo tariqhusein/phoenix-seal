@@ -143,6 +143,28 @@ public class GlobalExceptionHandler {
       .body(problem);
   }
 
+  @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
+  /**
+   * Handles a missing static or unexposed endpoint resource as 404.
+   *
+   * @param ex the missing resource exception
+   * @return the problem detail response
+   */
+  public ResponseEntity<Problem> handleNoResourceFound(
+      org.springframework.web.servlet.resource.NoResourceFoundException ex) {
+    Problem problem = new Problem();
+
+    problem.setType("about:blank");
+    problem.setTitle("Not Found");
+    problem.setStatus(HttpStatus.NOT_FOUND.value());
+    problem.setDetail("Unknown route");
+    problem.setCode("not-found");
+
+    return ResponseEntity
+      .status(HttpStatus.NOT_FOUND)
+      .body(problem);
+  }
+
   @ExceptionHandler(Exception.class)
   /**
    * Handles generic unexpected exceptions.
