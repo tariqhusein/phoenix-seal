@@ -36,5 +36,7 @@ RUN mkdir -p /otel \
     && echo "da44154cea128257779c8a782b9651fd7c0c6aa177cd3810f9a867ac8509555d  /otel/opentelemetry-javaagent.jar" | sha256sum -c -
 WORKDIR /app
 COPY --from=builder /app/services/retention-worker/target/*.jar app.jar
+RUN addgroup -g 10001 -S app && adduser -u 10001 -S app -G app
+USER 10001:10001
 EXPOSE 8087
 ENTRYPOINT ["java", "-javaagent:/otel/opentelemetry-javaagent.jar", "-jar", "app.jar"]

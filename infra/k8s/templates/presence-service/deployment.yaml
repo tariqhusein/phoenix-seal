@@ -1,0 +1,90 @@
+{{- $svc := index .Values.services "presence-service" -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: presence-service
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "phoenix-seal.labels" (dict "service" "presence-service" "root" .) | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels:
+      {{- include "phoenix-seal.selectorLabels" (dict "service" "presence-service") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "phoenix-seal.labels" (dict "service" "presence-service" "root" .) | nindent 8 }}
+    spec:
+      imagePullSecrets:
+        {{- range .Values.imagePullSecrets }}
+        - name: {{ . }}
+        {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: presence-service
+          image: "{{ .Values.image.registry }}/phoenix-seal-presence-service:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ $svc.port }}
+              protocol: TCP
+          env:
+            {{- range $name, $value := $svc.env }}
+            - name: {{ $name }}
+              valueFrom:
+                configMapKeyRef:
+                  name: presence-service-config
+                  key: {{ $name }}
+            {{- end }}
+            {{- range $name, $key := $svc.secretEnv }}
+            - name: {{ $name }}
+              valueFrom:
+                secretKeyRef:
+                  name: presence-service-secret
+                  key: {{ $key }}
+            {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            initialDelaySeconds: 40
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: {{ .Values.resources.requests.cpu }}
+              memory: {{ .Values.resources.requests.memory }}
+            limits:
+              cpu: {{ .Values.resources.limits.cpu }}
+              memory: {{ .Values.resources.limits.memory }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

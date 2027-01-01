@@ -1,0 +1,12 @@
+{{- $svc := index .Values.services "presence-service" -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: presence-service-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "phoenix-seal.labels" (dict "service" "presence-service" "root" .) | nindent 4 }}
+data:
+  {{- range $name, $value := $svc.env }}
+  {{ $name }}: {{ $value | quote }}
+  {{- end }}

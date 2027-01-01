@@ -1,0 +1,17 @@
+{{- $svc := index .Values.services "media-service" -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: media-service
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "phoenix-seal.labels" (dict "service" "media-service" "root" .) | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "phoenix-seal.selectorLabels" (dict "service" "media-service") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $svc.port }}
+      targetPort: http
+      protocol: TCP
