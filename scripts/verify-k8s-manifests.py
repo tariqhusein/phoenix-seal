@@ -132,10 +132,6 @@ def run_helm(helm: str, args: list[str], v: Verifier) -> str | None:
     result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
     if result.returncode != 0:
         v.check(False, f"command failed ({result.returncode}): {' '.join(cmd)}")
-        if result.stderr.strip():
-            print(result.stderr.strip())
-        if result.stdout.strip():
-            print(result.stdout.strip())
         return None
     return result.stdout
 
@@ -546,7 +542,7 @@ def check_rendered(
         v.check(
             len(tls) == 1
             and tls[0].get("secretName") == "phoenixseal-tls"
-            and "phoenixseal.example.com" in tls[0].get("hosts", []),
+            and tls[0].get("hosts", []) == ["phoenixseal.example.com"],
             f"{prefix}Ingress TLS configures host and secret phoenixseal-tls",
         )
         rules = spec.get("rules", [])
@@ -718,9 +714,7 @@ def main() -> int:
 
     print(f"\n{v.passed} checks passed, {len(v.failures)} failed")
     if v.failures:
-        print("\nFailures:")
-        for failure in v.failures:
-            print(f"  - {failure}")
+        print(f"\n{len(v.failures)} check(s) failed")
         return 1
     print("All Kubernetes manifest checks passed.")
     return 0
