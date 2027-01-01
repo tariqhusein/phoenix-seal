@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+  <springProperty scope="context" name="APP_NAME" source="spring.application.name" defaultValue="phoenixseal"/>
+  <springProperty scope="context" name="LOKI_URL" source="LOKI_URL" defaultValue="http://loki:3100/loki/api/v1/push"/>
+
+  <appender name="JSON_CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder class="net.logstash.logback.encoder.LoggingEventCompositeJsonEncoder">
+      <lineSeparator>UNIX</lineSeparator>
+      <providers>
+        <timestamp>
+          <fieldName>timestamp</fieldName>
+          <timeZone>UTC</timeZone>
+        </timestamp>
+        <pattern>
+          <pattern>
+            {
+              "level": "%level",
+              "logger": "%logger",
+              "message": "%message",
+              "traceId": "%mdc{trace_id}",
+              "spanId": "%mdc{span_id}",
+              "correlationId": "%mdc{correlationId}"
+            }
+          </pattern>
+        </pattern>
+        <stackTrace>
+          <fieldName>stackTrace</fieldName>
+        </stackTrace>
+      </providers>
+    </encoder>
+  </appender>
+
+  <springProfile name="docker">
+    <appender name="LOKI" class="com.github.loki4j.logback.Loki4jAppender">
+      <http>
+        <url>${LOKI_URL}</url>
+      </http>
+      <labels>
+        app=${APP_NAME}
+        level=%level
+      </labels>
+      <structuredMetadata>
+        traceId=%mdc{trace_id}
+        spanId=%mdc{span_id}
+      </structuredMetadata>
+      <message class="net.logstash.logback.layout.LoggingEventCompositeJsonLayout">
+        <providers>
+          <timestamp>
+            <fieldName>timestamp</fieldName>
+            <timeZone>UTC</timeZone>
+          </timestamp>
+          <pattern>
+            <pattern>
+              {
+                "level": "%level",
+                "logger": "%logger",
+                "message": "%message",
+                "traceId": "%mdc{trace_id}",
+                "spanId": "%mdc{span_id}",
+                "correlationId": "%mdc{correlationId}"
+              }
+            </pattern>
+          </pattern>
+          <stackTrace>
+            <fieldName>stackTrace</fieldName>
+          </stackTrace>
+        </providers>
+      </message>
+      <batch>
+        <maxItems>100</maxItems>
+        <timeoutMs>1000</timeoutMs>
+        <drainOnStop>false</drainOnStop>
+      </batch>
+    </appender>
+  </springProfile>
+
+  <springProfile name="!docker">
+    <root level="INFO">
+      <appender-ref ref="JSON_CONSOLE"/>
+    </root>
+  </springProfile>
+
+  <springProfile name="docker">
+    <root level="INFO">
+      <appender-ref ref="JSON_CONSOLE"/>
+      <appender-ref ref="LOKI"/>
+    </root>
+  </springProfile>
+</configuration>

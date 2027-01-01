@@ -1,0 +1,12 @@
+{{- $svc := index .Values.services "message-service" -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: message-service-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "phoenix-seal.labels" (dict "service" "message-service" "root" .) | nindent 4 }}
+data:
+  {{- range $name, $value := $svc.env }}
+  {{ $name }}: {{ $value | quote }}
+  {{- end }}

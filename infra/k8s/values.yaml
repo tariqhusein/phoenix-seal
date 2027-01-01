@@ -1,0 +1,187 @@
+# Non-sensitive defaults for the PhoenixSeal Helm chart.
+# No Secret resources or credential values live here. Each service reads
+# credentials from the pre-created <service>-secret Kubernetes Secret.
+
+replicas: 1
+
+image:
+  registry: ghcr.io/tariqhusein
+  tag: latest
+  pullPolicy: IfNotPresent
+
+imagePullSecrets:
+  - ghcr-pull-secret
+
+ingress:
+  className: nginx
+  host: phoenixseal.example.com
+  certManagerClusterIssuer: letsencrypt-prod
+  tlsSecretName: phoenixseal-tls
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+services:
+  gateway:
+    port: 8080
+    env:
+      SPRING_PROFILES_ACTIVE: docker
+      OTEL_SERVICE_NAME: gateway
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
+      LOKI_URL: http://loki:3100/loki/api/v1/push
+      PHOENIXSEAL_USER_SERVICE_URI: http://user-service:8082
+      PHOENIXSEAL_KEY_SERVICE_URI: http://key-service:8081
+      PHOENIXSEAL_CONVERSATION_SERVICE_URI: http://conversation-service:8085
+      PHOENIXSEAL_MESSAGE_SERVICE_URI: http://message-service:8084
+      PHOENIXSEAL_PRESENCE_SERVICE_URI: http://presence-service:8083
+      PHOENIXSEAL_MEDIA_SERVICE_URI: http://media-service:8090
+      PHOENIXSEAL_KAFKA_BOOTSTRAP_SERVERS: redpanda:29092
+      PHOENIXSEAL_KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/phoenixseal/protocol/openid-connect/certs
+      # Required operator override: must equal the public Keycloak token issuer (iss).
+      PHOENIXSEAL_KEYCLOAK_ISSUER_URI: https://keycloak.phoenixseal.example.com/realms/phoenixseal
+    secretEnv: {}
+
+  key-service:
+    port: 8081
+    env:
+      SPRING_PROFILES_ACTIVE: docker
+      OTEL_SERVICE_NAME: key-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
+      LOKI_URL: http://loki:3100/loki/api/v1/push
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/phoenixseal_key
+      POSTGRES_USER: phoenixseal
+    secretEnv:
+      POSTGRES_PASSWORD: POSTGRES_PASSWORD
+
+  user-service:
+    port: 8082
+    env:
+      SPRING_PROFILES_ACTIVE: docker
+      OTEL_SERVICE_NAME: user-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
+      LOKI_URL: http://loki:3100/loki/api/v1/push
+      PHOENIXSEAL_USER_DB_URL: r2dbc:postgresql://postgres:5432/phoenixseal_user
+      PHOENIXSEAL_DB_USER: phoenixseal
+    secretEnv:
+      PHOENIXSEAL_DB_PASSWORD: PHOENIXSEAL_DB_PASSWORD
+
+  presence-service:
+    port: 8083
+    env:
+      SPRING_PROFILES_ACTIVE: docker
+      OTEL_SERVICE_NAME: presence-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
+      LOKI_URL: http://loki:3100/loki/api/v1/push
+      PHOENIXSEAL_PRESENCE_DB_URL: r2dbc:postgresql://postgres:5432/phoenixseal_presence
+      PHOENIXSEAL_DB_USER: phoenixseal
+      PHOENIXSEAL_USER_SERVICE_URI: http://user-service:8082
+      PHOENIXSEAL_KAFKA_BOOTSTRAP_SERVERS: redpanda:29092
+    secretEnv:
+      PHOENIXSEAL_DB_PASSWORD: PHOENIXSEAL_DB_PASSWORD
+
+  conversation-service:
+    port: 8085
+    env:
+      SPRING_PROFILES_ACTIVE: docker
+      OTEL_SERVICE_NAME: conversation-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
+      LOKI_URL: http://loki:3100/loki/api/v1/push
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/phoenixseal_conversation
+      SPRING_DATASOURCE_USERNAME: phoenixseal
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: redpanda:29092
+      USER_SERVICE_BASE_URL: http://user-service:8082
+    secretEnv:
+      SPRING_DATASOURCE_PASSWORD: SPRING_DATASOURCE_PASSWORD
+
+  message-service:
+    port: 8084
+    env:
+      SPRING_PROFILES_ACTIVE: docker
+      OTEL_SERVICE_NAME: message-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
+      LOKI_URL: http://loki:3100/loki/api/v1/push
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/phoenixseal_message
+      POSTGRES_USER: phoenixseal
+      PHOENIXSEAL_KAFKA_BOOTSTRAP_SERVERS: redpanda:29092
+      PHOENIXSEAL_MEDIA_SERVICE_BASE_URL: http://media-service:8090
+      PHOENIXSEAL_USER_SERVICE_BASE_URL: http://user-service:8082
+    secretEnv:
+      POSTGRES_PASSWORD: POSTGRES_PASSWORD
+
+  media-service:
+    port: 8090
+    env:
+      SPRING_PROFILES_ACTIVE: docker
+      OTEL_SERVICE_NAME: media-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
+      LOKI_URL: http://loki:3100/loki/api/v1/push
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/phoenixseal_media
+      POSTGRES_USER: phoenixseal
+      PHOENIXSEAL_KAFKA_BOOTSTRAP_SERVERS: redpanda:29092
+      PHOENIXSEAL_MINIO_ENDPOINT: http://minio:9000
+      # Required operator override: externally reachable MinIO endpoint for presigned URLs.
+      PHOENIXSEAL_MINIO_PUBLIC_ENDPOINT: https://minio.phoenixseal.example.com
+    secretEnv:
+      POSTGRES_PASSWORD: POSTGRES_PASSWORD
+      PHOENIXSEAL_MINIO_ACCESS_KEY: PHOENIXSEAL_MINIO_ACCESS_KEY
+      PHOENIXSEAL_MINIO_SECRET_KEY: PHOENIXSEAL_MINIO_SECRET_KEY
+
+  retention-worker:
+    port: 8087
+    env:
+      SPRING_PROFILES_ACTIVE: docker
+      OTEL_SERVICE_NAME: retention-worker
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
+      LOKI_URL: http://loki:3100/loki/api/v1/push
+      PHOENIXSEAL_MESSAGE_SERVICE_URI: http://message-service:8084
+    secretEnv: {}
+
+  notification-service:
+    port: 8085
+    env:
+      SPRING_PROFILES_ACTIVE: docker
+      OTEL_SERVICE_NAME: notification-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
+      LOKI_URL: http://loki:3100/loki/api/v1/push
+    secretEnv: {}

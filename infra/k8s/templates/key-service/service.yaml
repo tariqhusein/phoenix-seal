@@ -1,0 +1,17 @@
+{{- $svc := index .Values.services "key-service" -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: key-service
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "phoenix-seal.labels" (dict "service" "key-service" "root" .) | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "phoenix-seal.selectorLabels" (dict "service" "key-service") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $svc.port }}
+      targetPort: http
+      protocol: TCP

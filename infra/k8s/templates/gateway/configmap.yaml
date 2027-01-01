@@ -1,0 +1,12 @@
+{{- $svc := index .Values.services "gateway" -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gateway-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "phoenix-seal.labels" (dict "service" "gateway" "root" .) | nindent 4 }}
+data:
+  {{- range $name, $value := $svc.env }}
+  {{ $name }}: {{ $value | quote }}
+  {{- end }}
