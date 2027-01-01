@@ -99,10 +99,8 @@ class Verifier:
     def check(self, condition: bool, message: str) -> bool:
         if condition:
             self.passed += 1
-            print(f"  [PASS] {message}")
         else:
             self.failures.append(message)
-            print(f"  [FAIL] {message}")
         return bool(condition)
 
     def section(self, title: str) -> None:
